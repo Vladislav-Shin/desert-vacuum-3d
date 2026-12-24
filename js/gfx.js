@@ -5,7 +5,7 @@ const Gfx = (() => {
   const probe = (() => { try { const g = document.createElement("canvas").getContext("webgl2"), e = g.getExtension("WEBGL_debug_renderer_info"), n = String(g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER)); const x = g.getExtension("WEBGL_lose_context"); if (x) x.loseContext(); return n; } catch { return ""; } })();
   const SOFT = /basic render|swiftshader|llvmpipe|software|warp/i.test(probe), WEAK = SOFT || /mali|adreno|powervr|intel.*(hd|uhd) graphics|apple gpu/i.test(probe) || matchMedia("(pointer:coarse)").matches, LOW = want === "low" || (want !== "high" && WEAK);
   const R = new T.WebGLRenderer({ canvas: cv, antialias: !LOW, powerPreference: "high-performance" });
-  R.toneMapping = T.ACESFilmicToneMapping; R.toneMappingExposure = 0.8; R.shadowMap.enabled = true; R.shadowMap.type = LOW ? T.BasicShadowMap : T.PCFSoftShadowMap; R.autoClear = false; R.info.autoReset = false;
+  R.debug.checkShaderErrors = false; R.toneMapping = T.ACESFilmicToneMapping; R.toneMappingExposure = 0.8; R.shadowMap.enabled = true; R.shadowMap.type = LOW ? T.BasicShadowMap : T.PCFSoftShadowMap; R.autoClear = false; R.info.autoReset = false;
   const scene = new T.Scene(), fp = new T.Scene(), cam = new T.PerspectiveCamera(66, 1, 0.05, 1200);
   /* ---- шум считается один раз в текстуру: R крупный, G мелкий, B зерно, A редкие крупинки ---- */
   const NS = 512, NT = (() => {
@@ -15,13 +15,13 @@ const Gfx = (() => {
   function tex(t) { t.wrapS = t.wrapT = T.RepeatWrapping; t.magFilter = T.LinearFilter; t.minFilter = LOW ? T.LinearMipmapNearestFilter : T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = LOW ? 1 : 8; t.needsUpdate = true; return t; }
   /* фото песка: наклон X, наклон Y, яркость. До загрузки стоит ровная заглушка */
   function photo(src) { const u = { value: tex(new T.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1)) }, im = new Image(); im.onload = () => { const N = im.height, n = LOW ? 512 : N, c = document.createElement("canvas"); c.width = n * 3; c.height = n; const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(im, 0, 0, n * 3, n); const a = [0, 1, 2].map(i => x.getImageData(i * n, 0, n, n).data), d = new Uint8Array(n * n * 4); for (let i = 0; i < n * n * 4; i += 4) { d[i] = a[0][i]; d[i + 1] = a[1][i]; d[i + 2] = a[2][i]; d[i + 3] = 255; } u.value.dispose(); u.value = tex(new T.DataTexture(d, n, n)); }; im.src = src; return u; }
-  const U = { uN: { value: NT }, uA: photo(Assets.ripple), uL: photo(Assets.loose), uSun: { value: new T.Vector3(0, 1, 0) }, uSunC: { value: new T.Color() }, uTop: { value: new T.Color() }, uHor: { value: new T.Color() }, uEnv: { value: 0 }, uPx: { value: 0.0016 }, uT: { value: 0 } };
+  const U = { uN: { value: NT }, uA: photo(Assets.ripple), uL: photo(Assets.loose), uSun: { value: new T.Vector3(0, 1, 0) }, uSunC: { value: new T.Color() }, uTop: { value: new T.Color() }, uHor: { value: new T.Color() }, uEnv: { value: 0 }, uNight: { value: 0 }, uPx: { value: 0.0016 }, uT: { value: 0 } };
   /* ---- небо ---- */
   const skyM = new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, fog: false, uniforms: U, vertexShader: `varying vec3 vD;void main(){vD=position;vec4 p=projectionMatrix*mat4(mat3(modelViewMatrix))*vec4(position,1.);gl_Position=p.xyww;}`,
-    fragmentShader: `uniform sampler2D uN;varying vec3 vD;uniform vec3 uSun,uSunC,uTop,uHor;uniform float uEnv,uT;void main(){vec3 d=normalize(vD);float h=max(d.y,0.),s=max(dot(d,uSun),0.);
+    fragmentShader: `uniform sampler2D uN;varying vec3 vD;uniform vec3 uSun,uSunC,uTop,uHor;uniform float uEnv,uT,uNight;float hs(vec3 p){p=fract(p*.3183+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}void main(){vec3 d=normalize(vD);float h=max(d.y,0.),s=max(dot(d,uSun),0.);
       vec3 c=mix(uHor,uTop,1.-exp(-h*4.2));c=mix(c,uTop*.72,smoothstep(.35,1.,h));c+=uSunC*(pow(s,7.)*.10+pow(s,60.)*.22+pow(s,900.)*.8)*(1.-uEnv*.6);
       if(d.y>.01){vec2 p=d.xz/(d.y+.16);float q=textureLod(uN,p*vec2(.069,.2)+uT*.00025,0.).r,w=smoothstep(.5,.86,q+.16*textureLod(uN,p*.44,0.).r)*smoothstep(.02,.22,d.y);c=mix(c,uHor*.75+uSunC*(.16+.35*pow(s,5.)),w*.55);}
-      if(uEnv<.5){c+=uSunC*14.*smoothstep(.99985,.99993,s);c=mix(c,vec3(.50,.36,.22)*(uSunC*.62+uTop*.35),smoothstep(-.035,-.07,d.y));}else if(d.y<0.)c=mix(uHor,vec3(.42,.29,.17)*(uSunC*.42+uTop*.3),smoothstep(0.,-.12,d.y));
+      if(uEnv<.5){if(uNight>.02&&d.y>.0){vec3 q=d*110.,g=floor(q);float z=hs(g);if(z>.985){float l=length(fract(q)-.5);c+=vec3(.85,.92,1.)*smoothstep(.34,.05,l)*uNight*(.25+90.*(z-.985))*smoothstep(0.,.25,d.y);}}c+=uSunC*mix(14.,5.,uNight)*smoothstep(mix(.99985,.9996,uNight),mix(.99993,.9997,uNight),s);c=mix(c,vec3(.50,.36,.22)*(uSunC*.62+uTop*.35),smoothstep(-.035,-.07,d.y));}else if(d.y<0.)c=mix(uHor,vec3(.42,.29,.17)*(uSunC*.42+uTop*.3),smoothstep(0.,-.12,d.y));
       gl_FragColor=vec4(c,1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -33,15 +33,22 @@ const Gfx = (() => {
   Object.assign(sun.shadow.camera, { left: -SH, right: SH, top: SH, bottom: -SH, near: 1, far: 190 }); Object.assign(sun2.shadow.camera, { left: -0.9, right: 0.9, top: 0.9, bottom: -0.9, near: 0.1, far: 8 }); sun.shadow.normalBias = 0.05; sun.shadow.bias = -0.0005; sun2.shadow.normalBias = 0.005; sun2.shadow.bias = -0.001;
   scene.fog = new T.FogExp2(0xffffff, LOW ? 0.0034 : 0.0024);
   const col = (a, b, k) => new T.Color(a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k);
-  let lastClock = -9;
-  function light(clock) {                        // clock 0..1: утро → день → вечер → обратно
-    if (Math.abs(clock - lastClock) < 0.014) return; lastClock = clock; const a = (clock - 0.5) * 2, el = 0.17 + 0.5 * Math.cos(a * 1.45), k = C.ss(0.2, 0.6, el), az = 0.9 + a * 1.35;
-    U.uSun.value.set(Math.cos(el) * Math.sin(az), Math.sin(el), -Math.cos(el) * Math.cos(az)).normalize();
-    U.uSunC.value = col([1, 0.52, 0.24], [1, 0.9, 0.76], k); U.uTop.value = col([0.17, 0.25, 0.44], [0.07, 0.2, 0.52], k); U.uHor.value = col([0.92, 0.56, 0.36], [0.73, 0.76, 0.76], k);
-    for (const l of [sun, sun2]) { l.color.copy(U.uSunC.value); l.intensity = 4.65 + 0.75 * k; } scene.fog.color.copy(U.uHor.value);
-    if (LOW) { for (const l of [hemi, hemi2]) { l.color.copy(U.uTop.value).lerp(U.uHor.value, 0.38); l.groundColor.setRGB(0.60, 0.43, 0.30).multiply(U.uSunC.value); l.intensity = 2.05; } return; }
+  let lastClock = -9, lastEnv = -9;
+  /* фонарик игрока и лампа в магазине: горят, когда темно */
+  const torch = new T.SpotLight(0xffe2b8, 0, 34, 0.62, 0.75, 1.1), lamp = new T.PointLight(0xffb566, 0, 17, 1.3), hand = new T.PointLight(0xffd9a8, 0, 3, 1.5); scene.add(torch, torch.target, lamp); fp.add(hand);
+  function light(clock) {                        // clock - доля суток: 0.25 - шесть утра, 0.5 - полдень
+    const gap = Math.abs(clock - lastClock); if (gap < 0.0006) return; lastClock = clock; const p = C.sunAt(clock), k = C.ss(0.12, 0.6, p.e), night = C.ss(0.02, -0.17, p.e), el = p.day ? p.e : p.m, up = C.ss(0, 0.13, el);
+    U.uSun.value.set(Math.cos(el) * Math.sin(p.az), Math.sin(el), -Math.cos(el) * Math.cos(p.az)).normalize(); U.uNight.value = night;
+    const mixN = (c, n) => c.lerp(new T.Color(...n), night); U.uTop.value = mixN(col([0.17, 0.25, 0.44], [0.07, 0.2, 0.52], k), [0.014, 0.026, 0.075]); U.uHor.value = mixN(col([0.92, 0.5, 0.3], [0.73, 0.76, 0.76], k), [0.05, 0.075, 0.15]);
+    U.uSunC.value = p.day ? col([1, 0.46, 0.18], [1, 0.9, 0.76], k).multiplyScalar(0.25 + 0.75 * up) : new T.Color(0.2, 0.27, 0.42).multiplyScalar(0.25 + 0.75 * up);
+    for (const l of [sun, sun2]) { l.color.copy(U.uSunC.value); l.intensity = (4.65 + 0.75 * k) * up; } scene.fog.color.copy(U.uHor.value); R.toneMappingExposure = 0.8 + 0.45 * night;
+    const on = C.ss(0.1, -0.06, p.e); torch.intensity = 26 * on; lamp.intensity = 30 * on; hand.intensity = 0.9 * on; torch.visible = lamp.visible = hand.visible = on > 0;
+    if (LOW) { for (const l of [hemi, hemi2]) { l.color.copy(U.uTop.value).lerp(U.uHor.value, 0.38); l.groundColor.setRGB(0.60, 0.43, 0.30).multiply(U.uSunC.value); l.intensity = 2.05 + 0.6 * night; } return; }
+    if (Math.abs(clock - lastEnv) < (Math.abs(p.e) < 0.3 ? 0.004 : 0.014)) return; lastEnv = clock;
     U.uEnv.value = 1; const e = pm.fromScene(skyS, 0, 0.1, 10); U.uEnv.value = 0; if (env) env.dispose(); env = e; scene.environment = fp.environment = e.texture;
   }
+  /* обе разновидности шейдеров, дневная и ночная, готовятся за заставкой, чтобы закат не дёргал игру */
+  function warm(clock) { for (const c of [0, 0.5]) { lastClock = -9; light(c); R.compile(scene, cam); R.compile(fp, cam); } lastClock = lastEnv = -9; light(clock); }
   /* ---- песок ---- */
   const Lit = o => LOW ? new T.MeshLambertMaterial(o) : new T.MeshStandardMaterial(Object.assign({ roughness: 0.95, metalness: 0, envMapIntensity: 0.55 }, o));
   const share = s => { for (const k of ["uN", "uA", "uL", "uRk", "uBd", "uSun", "uSunC", "uPx", "uTop"]) s.uniforms[k] = U[k]; };
@@ -115,7 +122,7 @@ const Gfx = (() => {
      Все сетки обновляются в одном кадре: высоты у соседних сеток всегда одинаковые */
   const BD = 2, W2 = ON + 1 + BD * 2, W1 = ON + 1, TT = ON / TN, lev = [], RD2 = C.RAD * C.RAD, tmp = new Float32Array(W2 * W2);
   for (let k = 0; k < LN; k++) {
-    const l = { k, st: 1 << k, c: CELL * (1 << k), a: 1e9, b: 0, Y: new Float32Array(W2 * W2), X: new Float32Array(W2 * W2), D: new Float32Array(W2 * W2), gr: new Float32Array(W2 * W2), rd: new Float32Array(W2 * W2), uE: { value: new T.Vector4() }, uB: { value: new T.Vector4(9e5, 9e5, -9e5, -9e5) }, lo: 1e9, hi: -1, tl: [], hole: [9, 9, 0, 0] };
+    const l = { k, st: 1 << k, c: CELL * (1 << k), a: 1e9, b: 0, Y: new Float32Array(W2 * W2), X: new Float32Array(W2 * W2), D: new Float32Array(W2 * W2), gr: new Float32Array(W2 * W2), rd: new Float32Array(W2 * W2), uE: { value: new T.Vector4() }, uB: { value: new T.Vector4(9e5, 9e5, -9e5, -9e5) }, rw: new Uint8Array(W1), hi: -1, tl: [], hole: [9, 9, 0, 0] };
     l.at = { position: new T.BufferAttribute(new Float32Array(W1 * W1 * 3), 3), aH: new T.BufferAttribute(new Float32Array(W1 * W1), 1), aG: new T.BufferAttribute(new Float32Array(W1 * W1 * 4), 4), aS: new T.BufferAttribute(new Float32Array(W1 * W1 * 4), 4), color: new T.BufferAttribute(new Float32Array(W1 * W1 * 4), 4) };
     const mt = sandMat(l), dp = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking }); dp.customProgramCacheKey = () => "sandD"; dp.onBeforeCompile = s => { s.uniforms.uE = l.uE; s.uniforms.uB = l.uB; s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\n" + MORPH).replace("#include <begin_vertex>", "vec3 transformed=position;transformed.y=mix(position.y,aH,mo())-dn()-.08;"); };
     for (let t = 0; t < TT * TT; t++) { const g = new T.BufferGeometry(); for (const q in l.at) g.setAttribute(q, l.at[q]); g.setIndex(new T.BufferAttribute(new Uint16Array(TN * TN * 6), 1)); g.boundingSphere = new T.Sphere(new T.Vector3(), 1); const m = new T.Mesh(g, mt); m.customDepthMaterial = dp; m.receiveShadow = true; m.castShadow = k < 2; m.matrixAutoUpdate = false; m.renderOrder = k + 2; l.tl.push({ m, i: t % TT * TN, j: (t / TT | 0) * TN, r: 1 }); }
@@ -146,7 +153,7 @@ const Gfx = (() => {
       else { let p = n, q = n; if (i & 1 && j & 1) { const o = n - W - 1; if (diag(Y, o, 2, 2 * W, !((i >> 1) + (j >> 1) & 1), e0 * 2)) { p = o; q = n + W + 1; } else { p = n - W + 1; q = n + W - 1; } } else if (i & 1) { p = n - 1; q = n + 1; } else if (j & 1) { p = n - W; q = n + W; }
         H[k] = (Y[p] + Y[q]) / 2; A[k * 4 + 2] = (Y[p - 2] - Y[p + 2] + Y[q - 2] - Y[q + 2]) * v2 / 2; A[k * 4 + 3] = (Y[p - 2 * W] - Y[p + 2 * W] + Y[q - 2 * W] - Y[q + 2 * W]) * v2 / 2; S[k * 4 + 2] = (X[p] + X[q]) / 2; S[k * 4 + 3] = (D[p] + D[q]) / 2; }
       if (paint) colAt((l.a + i) * c, (l.b + j) * c, K, k * 4); }
-    l.lo = Math.min(l.lo, j0); l.hi = Math.max(l.hi, j1); if (paint) l.pt = 1;
+    for (let j = j0; j <= j1; j++) l.rw[j] = 1; l.hi = 1; if (paint) l.pt = 1;
     for (const t of l.tl) if (t.i <= i1 + 2 && t.i + TN >= i0 - 2 && t.j <= j1 + 2 && t.j + TN >= j0 - 2) t.r = 1;
   }
   const inh = (h, i, j) => i > h[0] && j > h[1] && i + 1 < h[2] && j + 1 < h[3];
@@ -166,20 +173,20 @@ const Gfx = (() => {
     for (const l of lev) { const i0 = Math.max(0, Math.ceil(I0 / l.st) - l.a + BD), i1 = Math.min(W2 - 1, Math.floor(I1 / l.st) - l.a + BD), j0 = Math.max(0, Math.ceil(J0 / l.st) - l.b + BD), j1 = Math.min(W2 - 1, Math.floor(J1 / l.st) - l.b + BD); if (i0 > i1 || j0 > j1) continue; source(l, i0, i1, j0, j1); const h = ON / 2, q = M0 - 8, e = i0 - BD > h - q && i1 - BD < h + q && j0 - BD > h - q && j1 - BD < h + q ? 1 : 3; derive(l, i0 - BD - e, i1 - BD + e, j0 - BD - e, j1 - BD + e, false); }   // в середине сетки грубая высота не нужна, хватает соседних точек
     return pon && I1 >= ci - GH - 2 && I0 <= ci - GH + N + 2 && J1 >= cj - GH - 2 && J0 <= cj - GH + N + 2;
   }
-  let tk = 0, over = 0;
+  let tk = 0, over = 0, near = -1e9;
   function terrain(s, me, max) {
-    const v = s.rt.view; let re = 0, nd = 0, mv = 1, mvd = 0; tk++; if (cs !== s) { cs = s; for (const l of lev) l.a = 1e9; pon = false; }
+    const v = s.rt.view; let re = 0, nd = 0, mv = 1, mvd = 0; tk++; const now = performance.now(), close = max > 99 || now - near > 26; if (close) near = now; /* песок рядом обновляется до 35 раз в секунду вместе с участком под ногами: так между сетками не бывает щелей */ if (cs !== s) { cs = s; for (const l of lev) l.a = 1e9; pon = false; }
     for (let c = 0; c < v.length; c++) nd += v[c] ? 1 : 0;
     for (const l of lev) { const u = me.x / l.c, w = me.z / l.c, h = ON / 2, far = Math.max(Math.abs(u - l.a - h), Math.abs(w - l.b - h)); if (far > 4.6 && (l.k < 1 || mv > 0 || far > 6.5 || max > 99)) { if (l.k) mv--; mvd = 1; move(l, Math.round(u / 8) * 8 - h, Math.round(w / 8) * 8 - h); } l.uE.value.set(me.x, me.z, 1 / l.c, 3 * l.c + 0.5); }
     if (nd > 160) { v.fill(0); re = 1; for (const l of lev) { source(l, 0, W2 - 1, 0, W2 - 1); derive(l, 0, ON, 0, ON, false); } }
-    else if (nd) for (let c = 0; c < v.length; c++) if (v[c]) { const a = c % NC * CH - GH, b = (c / NC | 0) * CH - GH, rr = Math.hypot(a + CH / 2, b + CH / 2) * CELL, ex = rr > C.RAD - 6.5 && rr < C.RAD + 6.5; if (!mvd && c + tk & 3 && Math.max(Math.abs((a + CH / 2) * CELL - me.x), Math.abs((b + CH / 2) * CELL - me.z)) > 12) continue;   // дальние куски раз в четыре кадра. Если сетка переехала, обновляются все: новые полосы читают свежий песок
+    else if (nd) for (let c = 0; c < v.length; c++) if (v[c]) { const a = c % NC * CH - GH, b = (c / NC | 0) * CH - GH, rr = Math.hypot(a + CH / 2, b + CH / 2) * CELL, ex = rr > C.RAD - 6.5 && rr < C.RAD + 6.5; if (!mvd) { const q = Math.max(Math.abs((a + CH / 2) * CELL - me.x), Math.abs((b + CH / 2) * CELL - me.z)); if (q > 12 ? c + tk & (q > 40 ? 15 : 3) : !close) continue; }   // дальние куски раз в четыре кадра. Если сетка переехала, обновляются все: новые полосы читают свежий песок
       v[c] = 0; if (ex) { const u = a + CH / 2, w = b + CH / 2, q = 218 / Math.hypot(u, w), x = u * q, z = w * q; if (redo(Math.floor(a + Math.min(0, x)) - 26, Math.ceil(a + CH + Math.max(0, x)) + 26, Math.floor(b + Math.min(0, z)) - 26, Math.ceil(b + CH + Math.max(0, z)) + 26)) re = 1; }      // край поля тянет за собой склон дальних песков
       else if (redo(a, a + CH - 1, b, b + CH - 1)) re = 1; }
     if (over !== C.outInfo.ver) { const O = C.outInfo; over = O.ver; if (redo(O.i0 - 2, O.i1 + 2, O.j0 - 2, O.j1 + 2)) re = 1; O.i0 = O.j0 = 1e9; O.i1 = O.j1 = -1e9; }      // копают за краем поля
-    patch(s, me, re);
+    patch(s, me, re, close);
     for (const l of lev) { if (l.rh && l.k) { l.rh = 0; const q = lev[l.k - 1], H = l.hole; l.uB.value.set(q.a * q.c, q.b * q.c, (q.a + ON) * q.c, (q.b + ON) * q.c); H[0] = q.a / 2 - l.a; H[1] = q.b / 2 - l.b; H[2] = H[0] + ON / 2; H[3] = H[1] + ON / 2; for (const t of l.tl) t.r = 1; }
       for (const t of l.tl) if (t.r) tile(l, t);
-      if (l.hi >= 0) { for (const k in l.at) { if (k === "color" && !l.pt) continue; const A = l.at[k], w = A.itemSize * W1; if (A.updateRanges.length > 3) { A.clearUpdateRanges(); A.addUpdateRange(0, A.array.length); } else A.addUpdateRange(l.lo * w, (l.hi - l.lo + 1) * w); A.needsUpdate = true; } l.lo = 1e9; l.hi = -1; l.pt = 0; } }
+      if (l.hi >= 0) { const L = []; for (let j = 0; j < W1; j++) if (l.rw[j]) { const q = L[L.length - 1]; if (q && j - q[1] < 7) q[1] = j; else L.push([j, j]); } l.rw.fill(0); for (const k in l.at) { if (k === "color" && !l.pt) continue; const A = l.at[k], w = A.itemSize * W1; if (A.updateRanges.length + L.length > 12) { A.clearUpdateRanges(); A.addUpdateRange(0, A.array.length); } else for (const q of L) A.addUpdateRange(q[0] * w, (q[1] - q[0] + 1) * w); A.needsUpdate = true; } l.hi = -1; l.pt = 0; } }
     footCheck();
   }
   /* ---- участок под ногами: песок по сетке игры плюс мелкие неровности D (следы, борозды, комки), которые сами осыпаются. Узлы берутся из самой мелкой сетки, поэтому он есть и за границей поля ---- */
@@ -189,10 +196,10 @@ const Gfx = (() => {
     const g = new T.BufferGeometry(); for (const [k, q] of [["position", 3], ["aG", 2], ["aS", 2], ["color", 4]]) g.setAttribute(k, new T.BufferAttribute(new Float32Array(Q * Q * q), q)); g.setIndex(new T.BufferAttribute(a, 1)); const m = new T.Mesh(g, sandP); m.frustumCulled = false; m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; m.renderOrder = 1; return m; })();
   const CW = [...Array(K)].map((_, k) => { const t = k / K, a = t * t, b = a * t; return [(-b + 2 * a - t) / 2, (3 * b - 5 * a + 2) / 2, (-3 * b + 4 * a + t) / 2, (b - a) / 2]; });
   function shift(i, j) { const x = i * K + (N * K >> 1) - 256, y = j * K + (N * K >> 1) - 256; if (!pon || Math.abs(x - wi) >= MD || Math.abs(y - wj) >= MD) { D.fill(0); DW.fill(0); } else { const cx = (a, b) => { for (let I = a; I < b; I++) for (let J = 0; J < MD; J++) D[J * MD + (I & MM)] = DW[J * MD + (I & MM)] = 0; }, cy = (a, b) => { for (let J = a; J < b; J++) { const r = (J & MM) * MD; D.fill(0, r, r + MD); DW.fill(0, r, r + MD); } }; x > wi ? cx(wi + MD, x + MD) : cx(x, wi); y > wj ? cy(wj + MD, y + MD) : cy(y, wj); } wi = x; wj = y; ci = i; cj = j; pon = true; }
-  function patch(s, me, re) {
+  function patch(s, me, re, close) {
     const b = LOW ? 0.9 : 0.8, px = me.x - Math.sin(me.yaw || 0) * b, pz = me.z - Math.cos(me.yaw || 0) * b, u = (px + HALF) / CELL - N / 2, v = (pz + HALF) / CELL - N / 2, far2 = !pon || Math.abs(u - ci) > 2 || Math.abs(v - cj) > 2;
     if (far2) { shift(Math.round(u), Math.round(v)); re = 1; lev[0].uB.value.set((ci - GH) * CELL, (cj - GH) * CELL, (ci - GH + N) * CELL, (cj - GH + N) * CELL); }
-    if (re) coarse(); if (act.length) slump(); if (re || wet) fine(s, far2); wet = 0;
+    if (re) coarse(); if (act.length) slump(); if (re || (wet && close)) { fine(s, far2); wet = 0; }
   }
   function coarse() {                            // гладкая поверхность между узлами сетки, у края прямые, чтобы совпасть с соседней сеткой
     const l = lev[0], Y = l.Y, o = (cj - GH - l.b + BD) * W2 + ci - GH - l.a + BD, [Ly, Lh, Lw, Lx, Lz] = lin, v = 1 / (2 * CELL);
@@ -315,8 +322,9 @@ const Gfx = (() => {
   let rs = 0; addEventListener("resize", () => { rs = 1; }); let sk = 0;
   function render(me, t) {
     if (rs) { rs = 0; size(); } sparks(me); scene.updateMatrixWorld(); batch(); blobs(me); U.uT.value = t; R.info.reset(); const S = U.uSun.value;
-    R.shadowMap.autoUpdate = false; if (!LOW || sk++ % 3 === 0) { const st = SH * 2 / SM * 8, x = Math.round((me.x - Math.sin(me.yaw || 0) * SH * 0.4) / st) * st, z = Math.round((me.z - Math.cos(me.yaw || 0) * SH * 0.4) / st) * st; sun.target.position.set(x, 0, z); sun.position.set(x + S.x * 90, S.y * 90, z + S.z * 90); R.shadowMap.needsUpdate = true; }
-    R.clear(); R.render(scene, cam); sun2.target.position.copy(cam.position); sun2.position.copy(cam.position).addScaledVector(S, 4); R.shadowMap.needsUpdate = !LOW || sk % 2 === 0; R.clearDepth(); R.render(fp, cam);
+    R.shadowMap.autoUpdate = false; if (sk++ % (LOW ? 3 : 2) === 0) { const st = SH * 2 / SM * 8, x = Math.round((me.x - Math.sin(me.yaw || 0) * SH * 0.4) / st) * st, z = Math.round((me.z - Math.cos(me.yaw || 0) * SH * 0.4) / st) * st; sun.target.position.set(x, 0, z); sun.position.set(x + S.x * 90, Math.max(S.y, 0.07) * 90, z + S.z * 90); R.shadowMap.needsUpdate = true; }
+    if (torch.intensity) { torch.position.copy(cam.position); torch.position.y -= 0.15; cam.getWorldDirection(torch.target.position).multiplyScalar(6).add(cam.position); hand.position.copy(cam.position); hand.position.y += 0.25; }
+    R.clear(); R.render(scene, cam); sun2.target.position.copy(cam.position); sun2.position.copy(cam.position).addScaledVector(S, 4); R.shadowMap.needsUpdate = sk % 2 === 0; R.clearDepth(); R.render(fp, cam);
   }
-  return { R, scene, fp, cam, U, light, build, terrain, mat, puff, particles, size, render, carve, suck, foot, footClear, LOW, SOFT, want, gpu: probe, setWant(v) { try { localStorage.setItem(QK, v); } catch {} }, quality(v) { q = v; size(); }, get q() { return q; }, areaCol, stat: () => ({ chunks: lev.reduce((n, l) => n + l.tl.filter(t => t.m.visible).length, 0), pool: 0 }) };
+  return { R, scene, fp, cam, U, light, warm, lamp, torch, build, terrain, mat, puff, particles, size, render, carve, suck, foot, footClear, LOW, SOFT, want, gpu: probe, setWant(v) { try { localStorage.setItem(QK, v); } catch {} }, quality(v) { q = v; size(); }, get q() { return q; }, areaCol, stat: () => ({ chunks: lev.reduce((n, l) => n + l.tl.filter(t => t.m.visible).length, 0), pool: 0 }) };
 })();

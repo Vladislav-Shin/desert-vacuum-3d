@@ -36,22 +36,28 @@ const Gfx = (() => {
   let lastClock = -9, lastEnv = -9;
   /* фонарик игрока и лампа в магазине: горят, когда темно */
   const torch = new T.SpotLight(0xffe2b8, 0, 34, 0.62, 0.75, 1.1), lamp = new T.PointLight(0xffb566, 0, 17, 1.3), hand = new T.PointLight(0xffd9a8, 0, 3, 1.5); scene.add(torch, torch.target, lamp); fp.add(hand);
+  /* что куплено из света, и насколько глубоко игрок под землёй: там солнце не освещает руки */
+  const gear = { torch: 0, shine: 0, garland: 0 }, posts = Array.from({ length: LOW ? 2 : 4 }, () => new T.PointLight(0xffc27a, 0, 17, 1.25)); posts.forEach(l => scene.add(l)); let deep = 0, dark0 = null, dayOn = 0, up0 = 1;
+  function under(k) { if (Math.abs(k - deep) < 0.01 && k !== 0 && k !== 1 || k === deep) return; deep = k; sun2.intensity = sunI * (1 - k) + 0.9 * k; sun2.color.copy(U.uSunC.value).lerp(new T.Color(1, 0.62, 0.32), k); if (LOW) hemi2.intensity = hemiI * (1 - 0.85 * k); else { if (!dark0) { const s = new T.Scene(); s.background = new T.Color(0.05, 0.035, 0.025); dark0 = pm.fromScene(s, 0, 0.1, 10).texture; } fp.environment = k > 0.5 ? dark0 : env ? env.texture : null; } }
+  let sunI = 1, hemiI = 1, hid = false; function lanterns(L) { const on = lastOn; for (let i = 0; i < posts.length; i++) { const q = L[i]; posts[i].intensity = q ? 26 * on * (1 + 0.25 * gear.shine) * q.k : 0; if (q) posts[i].position.set(q.x, q.y, q.z); } }
+  let lastOn = 0;
   function light(clock) {                        // clock - доля суток: 0.25 - шесть утра, 0.5 - полдень
     const gap = Math.abs(clock - lastClock); if (gap < 0.0006) return; lastClock = clock; const p = C.sunAt(clock), k = C.ss(0.12, 0.6, p.e), night = C.ss(0.02, -0.17, p.e), el = p.day ? p.e : p.m, up = C.ss(0, 0.13, el);
     U.uSun.value.set(Math.cos(el) * Math.sin(p.az), Math.sin(el), -Math.cos(el) * Math.cos(p.az)).normalize(); U.uNight.value = night;
     const mixN = (c, n) => c.lerp(new T.Color(...n), night); U.uTop.value = mixN(col([0.17, 0.25, 0.44], [0.07, 0.2, 0.52], k), [0.014, 0.026, 0.075]); U.uHor.value = mixN(col([0.92, 0.5, 0.3], [0.73, 0.76, 0.76], k), [0.05, 0.075, 0.15]);
     U.uSunC.value = p.day ? col([1, 0.46, 0.18], [1, 0.9, 0.76], k).multiplyScalar(0.25 + 0.75 * up) : new T.Color(0.2, 0.27, 0.42).multiplyScalar(0.25 + 0.75 * up);
-    for (const l of [sun, sun2]) { l.color.copy(U.uSunC.value); l.intensity = (4.65 + 0.75 * k) * up; } scene.fog.color.copy(U.uHor.value); R.toneMappingExposure = 0.8 + 0.45 * night;
-    const on = C.ss(0.1, -0.06, p.e); torch.intensity = 26 * on; lamp.intensity = 30 * on; hand.intensity = 0.9 * on; torch.visible = lamp.visible = hand.visible = on > 0;
-    if (LOW) { for (const l of [hemi, hemi2]) { l.color.copy(U.uTop.value).lerp(U.uHor.value, 0.38); l.groundColor.setRGB(0.60, 0.43, 0.30).multiply(U.uSunC.value); l.intensity = 2.05 + 0.6 * night; } return; }
-    if (Math.abs(clock - lastEnv) < (Math.abs(p.e) < 0.3 ? 0.004 : 0.014)) return; lastEnv = clock;
-    U.uEnv.value = 1; const e = pm.fromScene(skyS, 0, 0.1, 10); U.uEnv.value = 0; if (env) env.dispose(); env = e; scene.environment = fp.environment = e.texture;
+    for (const l of [sun, sun2]) { l.color.copy(U.uSunC.value); l.intensity = sunI = (4.65 + 0.75 * k) * up; } scene.fog.color.copy(U.uHor.value); R.toneMappingExposure = 0.8 + 0.45 * night;
+    const on = C.ss(0.1, -0.06, p.e); lastOn = on; torch.intensity = on * (gear.torch ? 12 + 6 * gear.torch : 0); torch.distance = 14 + 6 * gear.torch; lamp.intensity = gear.garland ? 34 * on * (1 + 0.25 * gear.shine) : 0; hand.intensity = on * (gear.torch ? 0.9 : 0.25); torch.visible = lamp.visible = hand.visible = on > 0; for (const l of posts) l.visible = on > 0;
+    if (LOW) { for (const l of [hemi, hemi2]) { l.color.copy(U.uTop.value).lerp(U.uHor.value, 0.38); l.groundColor.setRGB(0.60, 0.43, 0.30).multiply(U.uSunC.value); l.intensity = hemiI = 2.05 + 0.6 * night; } if (deep) { const d = deep; deep = -1; under(d); } return; }
+    if (Math.abs(clock - lastEnv) < (Math.abs(p.e) < 0.3 ? 0.004 : 0.014)) { if (deep) { const d = deep; deep = -1; under(d); } return; } lastEnv = clock;
+    U.uEnv.value = 1; const e = pm.fromScene(skyS, 0, 0.1, 10); U.uEnv.value = 0; if (env) env.dispose(); env = e; scene.environment = fp.environment = e.texture; if (deep) { const d = deep; deep = -1; under(d); }
   }
   /* обе разновидности шейдеров, дневная и ночная, готовятся за заставкой, чтобы закат не дёргал игру */
   function warm(clock) { for (const c of [0, 0.5]) { lastClock = -9; light(c); R.compile(scene, cam); R.compile(fp, cam); } lastClock = lastEnv = -9; light(clock); }
   /* ---- песок ---- */
   const Lit = o => LOW ? new T.MeshLambertMaterial(o) : new T.MeshStandardMaterial(Object.assign({ roughness: 0.95, metalness: 0, envMapIntensity: 0.55 }, o));
-  const share = s => { for (const k of ["uN", "uA", "uL", "uRk", "uBd", "uSun", "uSunC", "uPx", "uTop"]) s.uniforms[k] = U[k]; };
+  U.uDoor = { value: new T.Vector4(0, 0, 0, -1) };      // x, z порога двери, высота земли, полуширина (меньше нуля - закрыта)
+  const share = s => { for (const k of ["uN", "uA", "uL", "uRk", "uBd", "uSun", "uSunC", "uPx", "uTop", "uDoor"]) s.uniforms[k] = U[k]; };
   /* камень: слои песчаника с уступами, вертикальные трещины и мелкий скол. R,G наклон, B яркость, A тень в трещинах. Плитка бесшовная */
   U.uRk = { value: (() => { const n = NS, H = new Float32Array(n * n), d = new Uint8Array(n * n * 4), Z = NT.image.data, L = 13, h = (i, s) => C.hash((i % L + L) % L, s), S = C.ss, m = n - 1, V = new Float32Array(n * n), A = new Float32Array(n * n);
     const wv = (u, v, s) => { let r = 0; for (let q = 0; q < 5; q++) { const e = 1 + Math.floor(C.hash(q, s) * (2 + q * 2)), g = Math.floor((C.hash(q, s + 1) - 0.5) * (3 + q * 3)); r += Math.sin(6.2832 * (e * u + g * v + C.hash(q, s + 2))) / (1 + q * 0.7); } return r * 0.42; };   // плавный бесшовный изгиб
@@ -78,8 +84,9 @@ const Gfx = (() => {
       s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\n" + (lv ? MORPH : "attribute vec2 aG,aS;") + "varying vec2 vS;varying vec3 vW,vNw;")
         .replace("#include <beginnormal_vertex>", lv ? "float mk=mo();vec2 gg=mix(aG.xy,aG.zw,mk);vec3 objectNormal=normalize(vec3(gg.x,1.,gg.y));" : "vec3 objectNormal=normalize(vec3(aG.x,1.,aG.y));")
         .replace("#include <begin_vertex>", "vec3 transformed=position;vNw=objectNormal;" + (lv ? "transformed.y=mix(position.y,aH,mk);vS=mix(aS.xy,aS.zw,mk);vW=transformed;transformed.y-=dn();" : "vS=aS;vW=transformed;"));
-      s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nuniform sampler2D uN,uA,uL,uRk,uBd;uniform vec3 uSun,uSunC,uTop;varying vec2 vS;varying vec3 vW,vNw;float rk0;vec3 wN;vec2 sl;vec3 rn;vec4 gr;const mat2 RT=mat2(.76,.65,-.65,.76);" + (LOW ? "" : GLINT))
+      s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nuniform sampler2D uN,uA,uL,uRk,uBd;uniform vec3 uSun,uSunC,uTop;uniform vec4 uDoor;varying vec2 vS;varying vec3 vW,vNw;float rk0;vec3 wN;vec2 sl;vec3 rn;vec4 gr;const mat2 RT=mat2(.76,.65,-.65,.76);" + (LOW ? "" : GLINT))
         .replace("#include <color_fragment>", `#include <color_fragment>
+        if(uDoor.w>0.&&abs(vW.x-uDoor.x)<uDoor.w&&vW.z<uDoor.y&&vW.z>uDoor.y-2.&&vW.y<uDoor.z+4.6)discard;
         float ds=length(vW-cameraPosition),ds2=min(1.,ds*.06),big=vColor.a;vec3 gX=dFdx(vW)${LOW ? "*.6" : ""},gY=dFdy(vW)${LOW ? "*.6" : ""},an=abs(vNw);
         vec2 lp=vW.xz,lx=gX.xz,ly=gY.xz;if(an.y<.8){if(an.x>an.z){lp=vW.zy;lx=gX.zy;ly=gY.zy;}else{lp=vW.xy;lx=gX.xy;ly=gY.xy;}}   // на крутой стенке рисунок ложится по стенке, а не растягивается полосами
         gr=textureGrad(uN,lp*.83,lx*.83,ly*.83);float sd=vS.x,rk=0.;const bool bed=true;vec4 bt=vec4(.5);
@@ -92,8 +99,13 @@ const Gfx = (() => {
         c=diffuseColor.rgb*(.84+.32*big);c*=1.+(mix(L.b,A.b,rip)-.5)*mix(1.15,.7,ds2);c*=1.+(gr.b-.5)*.5*(1.-ds2);c=mix(c,c*.52,gr.a*(1.-ds2)*.75);
         c=mix(c,c*vec3(.90,.86,.82),dg*.85);}
         if(rk>.001&&bed){   // дно
-        vec4 b2=textureGrad(uBd,(RT*lp)*.093+.4,(RT*lx)*.093,(RT*ly)*.093);float bv=bt.b*.8+min(b2.b,.5)*.5-.10;vec3 rc=mix(vec3(.125,.083,.057),vec3(.215,.145,.097),smoothstep(.3,.7,big+(b2.b-.5)*.5))*(.35+1.7*bv);rc=mix(rc,vec3(.19,.155,.125)*(.45+bt.b),smoothstep(.70,.86,bt.a)*.6);
-        rn=vec3((bt.r-.502)*1.9+(b2.r-.502)*.8,0.,(bt.g-.502)*1.9+(b2.g-.502)*.8)*rk;c=mix(c,rc,rk);sl*=1.-rk;}
+        vec4 b2=textureGrad(uBd,(RT*lp)*.093+.4,(RT*lx)*.093,(RT*ly)*.093),b3=textureGrad(uN,(RT*lp)*.021+.2,(RT*lx)*.021,(RT*ly)*.021),b4=textureGrad(uN,lp*.0062+.7,lx*.0062,ly*.0062);
+        float cr=smoothstep(.16,.36,bt.a+(b3.b-.5)*.5),big2=clamp(.5+(b3.r-.5)*1.5+(b4.g-.5)*1.7,0.,1.);
+        vec3 sc=diffuseColor.rgb,rc=mix(sc*vec3(.50,.44,.38),sc*vec3(.74,.68,.60),big2);rc=mix(rc,vec3(.40,.25,.155)*(.8+.4*big),smoothstep(.55,.85,b4.r*.65+b3.g*.45)*.55);
+        rc*=(.72+.56*bt.b)*(.86+.28*b2.b)*mix(.70,1.,cr);
+        float dr=smoothstep(.44,.66,b3.g*.55+b4.b*.45+(gr.g-.5)*.18-(bt.a-.5)*.28)*smoothstep(.72,.93,an.y);   // наносы: тонкий песок в низинках
+        rc=mix(rc,sc*(.80+.3*gr.b)*(.9+.2*b3.r),dr*.88);
+        rn=(vec3((bt.r-.502)*1.15+(b2.r-.502)*.7,0.,(bt.g-.502)*1.15+(b2.g-.502)*.7)*(1.-dr*.85)+vec3((gr.r-.5)*.25,0.,(gr.g-.5)*.25)*dr)*rk;c=mix(c,rc,rk);sl*=1.-rk;}
         else if(rk>.001){   // камень: рисунок двух размеров, крупность растёт с расстоянием
         float dt=(gr.r-.5)*.22,sx=step(an.z,an.x+dt),tp=step(.90+dt*.6,an.y);vec2 rp=tp>.5?vW.xz:sx>.5?vW.zy:vW.xy,rx=tp>.5?gX.xz:sx>.5?gX.zy:gX.xy,ry=tp>.5?gY.xz:sx>.5?gY.zy:gY.xy;
         float lf=clamp(log(max(ds,1.)*.22)*.8,0.,3.),l0=min(floor(lf),2.),k0=.30*exp(-1.25*l0),k1=k0*.2865,fr=smoothstep(.15,.85,lf-l0);vec4 r0=textureGrad(uRk,rp*k0,rx*k0,ry*k0),r1=textureGrad(uRk,rp*k1+.37,rx*k1,ry*k1),r2=mix(r0,r1,.35+.5*fr);
@@ -326,5 +338,5 @@ const Gfx = (() => {
     if (torch.intensity) { torch.position.copy(cam.position); torch.position.y -= 0.15; cam.getWorldDirection(torch.target.position).multiplyScalar(6).add(cam.position); hand.position.copy(cam.position); hand.position.y += 0.25; }
     R.clear(); R.render(scene, cam); sun2.target.position.copy(cam.position); sun2.position.copy(cam.position).addScaledVector(S, 4); R.shadowMap.needsUpdate = sk % 2 === 0; R.clearDepth(); R.render(fp, cam);
   }
-  return { R, scene, fp, cam, U, light, warm, lamp, torch, build, terrain, mat, puff, particles, size, render, carve, suck, foot, footClear, LOW, SOFT, want, gpu: probe, setWant(v) { try { localStorage.setItem(QK, v); } catch {} }, quality(v) { q = v; size(); }, get q() { return q; }, areaCol, stat: () => ({ chunks: lev.reduce((n, l) => n + l.tl.filter(t => t.m.visible).length, 0), pool: 0 }) };
+  return { R, scene, fp, cam, U, light, warm, lamp, torch, gear, under, lanterns, dusk: () => lastOn, relight() { const c = lastClock; lastClock = -9; light(c); }, hide(v) { if (v === hid) return; hid = v; for (const l of lev) for (const q of l.tl) { q.m.layers.set(v ? 1 : 0); } }, build, terrain, mat, puff, particles, size, render, carve, suck, foot, footClear, LOW, SOFT, want, gpu: probe, setWant(v) { try { localStorage.setItem(QK, v); } catch {} }, quality(v) { q = v; size(); }, get q() { return q; }, areaCol, stat: () => ({ chunks: lev.reduce((n, l) => n + l.tl.filter(t => t.m.visible).length, 0), pool: 0 }) };
 })();

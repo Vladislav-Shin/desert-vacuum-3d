@@ -54,6 +54,8 @@ const Gfx = (() => {
   }
   /* обе разновидности шейдеров, дневная и ночная, готовятся за заставкой, чтобы закат не дёргал игру */
   function warm(clock) { for (const c of [0, 0.5]) { lastClock = -9; light(c); R.compile(scene, cam); R.compile(fp, cam); } lastClock = lastEnv = -9; light(clock); }
+  /* шейдеры предмета готовятся заранее в фоне, для дня и для ночи: без этого первый показ машины или инструмента и каждый закат замораживали игру на 0,2-3 секунды */
+  function prep(o, inHand) { const L = [torch, lamp, hand, ...posts], v = torch.visible; for (const on of [!v, v]) { for (const l of L) l.visible = on; R.compile(o, cam, inHand ? fp : scene); } }
   /* ---- песок ---- */
   const Lit = o => LOW ? new T.MeshLambertMaterial(o) : new T.MeshStandardMaterial(Object.assign({ roughness: 0.95, metalness: 0, envMapIntensity: 0.55 }, o));
   U.uDoor = { value: new T.Vector4(0, 0, 0, -1) };      // x, z порога двери, высота земли, полуширина (меньше нуля - закрыта)
@@ -157,16 +159,16 @@ const Gfx = (() => {
   }
   /* какой диагональю резать квадрат: ближе к настоящей поверхности, иначе гребни и края ям идут зубцами */
   const diag = (Y, n, s, w, par, e) => { const a = Y[n], b = Y[n + s], c = Y[n + w], d = Y[n + w + s], p = (a + d) / 2, q = (b + c) / 2, m = (9 * (p + q) - (Y[n - w - s] + Y[n + 2 * w + 2 * s] + Y[n - w + 2 * s] + Y[n + 2 * w - s]) / 2) / 16, u = Math.abs(p - m) - Math.abs(q - m); return u < -e ? true : u > e ? false : par; };
-  function derive(l, i0, i1, j0, j1, paint) {
+  function derive(l, i0, i1, j0, j1, now) {
     i0 = Math.max(0, i0); j0 = Math.max(0, j0); i1 = Math.min(ON, i1); j1 = Math.min(ON, j1); if (i0 > i1 || j0 > j1) return;
-    const { Y, X, D, c, at } = l, P = at.position.array, H = at.aH.array, A = at.aG.array, S = at.aS.array, K = at.color.array, v = 1 / (2 * c), v2 = 1 / (4 * c), md = ON / 2, mr = M0 - 5, W = W2, e0 = c * 0.004;
+    const { Y, X, D, c, at } = l, P = at.position.array, H = at.aH.array, A = at.aG.array, S = at.aS.array, v = 1 / (2 * c), v2 = 1 / (4 * c), md = ON / 2, mr = M0 - 5, W = W2, e0 = c * 0.004;
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * W1 + i, n = (j + BD) * W + i + BD, y = Y[n]; P[k * 3] = (l.a + i) * c; P[k * 3 + 1] = y; P[k * 3 + 2] = (l.b + j) * c; const gx = A[k * 4] = (Y[n - 1] - Y[n + 1]) * v, gz = A[k * 4 + 1] = (Y[n - W] - Y[n + W]) * v; S[k * 4] = X[n]; S[k * 4 + 1] = D[n];
       if (Math.abs(i - md) < mr && Math.abs(j - md) < mr) { H[k] = y; A[k * 4 + 2] = gx; A[k * 4 + 3] = gz; S[k * 4 + 2] = X[n]; S[k * 4 + 3] = D[n]; }
       else { let p = n, q = n; if (i & 1 && j & 1) { const o = n - W - 1; if (diag(Y, o, 2, 2 * W, !((i >> 1) + (j >> 1) & 1), e0 * 2)) { p = o; q = n + W + 1; } else { p = n - W + 1; q = n + W - 1; } } else if (i & 1) { p = n - 1; q = n + 1; } else if (j & 1) { p = n - W; q = n + W; }
         H[k] = (Y[p] + Y[q]) / 2; A[k * 4 + 2] = (Y[p - 2] - Y[p + 2] + Y[q - 2] - Y[q + 2]) * v2 / 2; A[k * 4 + 3] = (Y[p - 2 * W] - Y[p + 2 * W] + Y[q - 2 * W] - Y[q + 2 * W]) * v2 / 2; S[k * 4 + 2] = (X[p] + X[q]) / 2; S[k * 4 + 3] = (D[p] + D[q]) / 2; }
-      if (paint) colAt((l.a + i) * c, (l.b + j) * c, K, k * 4); }
-    for (let j = j0; j <= j1; j++) l.rw[j] = 1; l.hi = 1; if (paint) l.pt = 1;
-    for (const t of l.tl) if (t.i <= i1 + 2 && t.i + TN >= i0 - 2 && t.j <= j1 + 2 && t.j + TN >= j0 - 2) t.r = 1;
+    }
+    for (let j = j0; j <= j1; j++) l.rw[j] = 1; l.hi = 1;
+    for (const t of l.tl) if (t.i <= i1 + 2 && t.i + TN >= i0 - 2 && t.j <= j1 + 2 && t.j + TN >= j0 - 2) t.r = now ? 2 : Math.max(t.r, 1);
   }
   const inh = (h, i, j) => i > h[0] && j > h[1] && i + 1 < h[2] && j + 1 < h[3];
   function tile(l, t) {
@@ -174,11 +176,18 @@ const Gfx = (() => {
     for (let j = t.j; j < t.j + TN; j++) for (let i = t.i; i < t.i + TN; i++) { const m = (j + BD) * W2 + i + BD, y = Y[m]; if (y < lo) lo = y; if (y > hi) hi = y; if (inh(h, i, j)) continue; const p = j * W1 + i, r = p + W1; if (diag(Y, m, 1, W2, !(i + j & 1), e)) { put(p); put(r); put(r + 1); put(p); put(r + 1); put(p + 1); } else { put(p); put(r); put(p + 1); put(p + 1); put(r); put(r + 1); } }
     if (ch) g.index.needsUpdate = true; if (t.n !== n) { t.n = n; g.setDrawRange(0, n); } t.m.visible = n > 0; const s = g.boundingSphere, w = TN * c / 2; s.center.set((a + t.i) * c + w, (lo + hi) / 2, (b + t.j) * c + w); s.radius = Math.hypot(w * 1.42, (hi - lo) / 2 + 2 * c + 0.5);
   }
+  /* цвет зависит только от места, поэтому при переезде сетки он сдвигается, а считаются лишь новые полосы */
+  const tmpC = new Float32Array(W1 * W1 * 4);
+  function tint(l, dx, dz, all) {
+    const K = l.at.color.array, c = l.c, x0 = all ? W1 : Math.max(0, -dx), x1 = all ? W1 : Math.min(W1, W1 - dx); if (!all) tmpC.set(K);
+    for (let j = 0; j < W1; j++) { const o = j + dz, keep = !all && o >= 0 && o < W1 && x1 > x0; if (keep) K.set(tmpC.subarray((o * W1 + x0 + dx) * 4, (o * W1 + x1 + dx) * 4), (j * W1 + x0) * 4); for (let i = 0; i < W1; i++) { if (keep && i === x0) { i = x1 - 1; continue; } colAt((l.a + i) * c, (l.b + j) * c, K, (j * W1 + i) * 4); } }
+    l.pt = 1;
+  }
   /* сетка переехала: общая часть копируется, считаются только новые полосы */
   function move(l, a, b) {
     const dx = a - l.a, dz = b - l.b, all = Math.abs(dx) >= W2 || Math.abs(dz) >= W2; if (all) l.gr.fill(NaN); else for (const k of ["Y", "X", "D", "gr", "rd"]) { const o = l[k]; tmp.fill(NaN); const x0 = Math.max(0, dx), x1 = Math.min(W2, W2 + dx); for (let j = Math.max(0, -dz); j < Math.min(W2, W2 - dz); j++) tmp.set(o.subarray((j + dz) * W2 + x0, (j + dz) * W2 + x1), j * W2 + x0 - dx); o.set(tmp); }
     l.a = a; l.b = b; const E = W2 - 1; if (all) source(l, 0, E, 0, E); else { if (dz > 0) source(l, 0, E, W2 - dz, E); else if (dz < 0) source(l, 0, E, 0, -dz - 1); if (dx > 0) source(l, W2 - dx, E, 0, E); else if (dx < 0) source(l, 0, -dx - 1, 0, E); }
-    derive(l, 0, ON, 0, ON, true); const u = lev[l.k + 1]; if (u) u.rh = 1; l.rh = 1;
+    derive(l, 0, ON, 0, ON, true); tint(l, dx, dz, all); const u = lev[l.k + 1]; if (u) u.rh = 1; l.rh = 1;
   }
   /* песок изменился в узлах I0..I1, J0..J1 (номера по 0,2 м от центра мира) */
   function redo(I0, I1, J0, J1) {
@@ -196,8 +205,8 @@ const Gfx = (() => {
       else if (redo(a, a + CH - 1, b, b + CH - 1)) re = 1; }
     if (over !== C.outInfo.ver) { const O = C.outInfo; over = O.ver; if (redo(O.i0 - 2, O.i1 + 2, O.j0 - 2, O.j1 + 2)) re = 1; O.i0 = O.j0 = 1e9; O.i1 = O.j1 = -1e9; }      // копают за краем поля
     patch(s, me, re, close);
-    for (const l of lev) { if (l.rh && l.k) { l.rh = 0; const q = lev[l.k - 1], H = l.hole; l.uB.value.set(q.a * q.c, q.b * q.c, (q.a + ON) * q.c, (q.b + ON) * q.c); H[0] = q.a / 2 - l.a; H[1] = q.b / 2 - l.b; H[2] = H[0] + ON / 2; H[3] = H[1] + ON / 2; for (const t of l.tl) t.r = 1; }
-      for (const t of l.tl) if (t.r) tile(l, t);
+    for (const l of lev) { if (l.rh && l.k) { l.rh = 0; const q = lev[l.k - 1], H = l.hole; l.uB.value.set(q.a * q.c, q.b * q.c, (q.a + ON) * q.c, (q.b + ON) * q.c); H[0] = q.a / 2 - l.a; H[1] = q.b / 2 - l.b; H[2] = H[0] + ON / 2; H[3] = H[1] + ON / 2; for (const t of l.tl) t.r = 2; }
+      const slow = max > 99 ? 0 : l.k ? 7 : 3; for (let q = 0; q < l.tl.length; q++) { const t = l.tl[q]; if (t.r > 1 || t.r && !(tk + q & slow)) tile(l, t); }      // копка меняет только выбор диагоналей: его хватает раз в несколько кадров
       if (l.hi >= 0) { const L = []; for (let j = 0; j < W1; j++) if (l.rw[j]) { const q = L[L.length - 1]; if (q && j - q[1] < 7) q[1] = j; else L.push([j, j]); } l.rw.fill(0); for (const k in l.at) { if (k === "color" && !l.pt) continue; const A = l.at[k], w = A.itemSize * W1; if (A.updateRanges.length + L.length > 12) { A.clearUpdateRanges(); A.addUpdateRange(0, A.array.length); } else for (const q of L) A.addUpdateRange(q[0] * w, (q[1] - q[0] + 1) * w); A.needsUpdate = true; } l.hi = -1; l.pt = 0; } }
     footCheck();
   }
@@ -220,9 +229,10 @@ const Gfx = (() => {
     for (let j = 0; j < Q; j++) { const b = j / K | 0, t = j - b * K, w = CW[t]; for (let i = 0; i < Q; i++) { const k = j * Q + i, r = b * Q + i, e = Math.min(1, Math.min(i, j, Q - 1 - i, Q - 1 - j) / (2 * K)); let c = w[0] * cub[r] + w[1] * cub[r + Q] + (t ? w[2] * cub[r + 2 * Q] + w[3] * cub[r + 3 * Q] : 0); if (e < 1) c = bi(Ly, i, j) * (1 - e) + c * e; Hc[k] = c; } }
   }
   function bi(a, i, j) { const p = Math.min(N - 1, i / K | 0), q = Math.min(N - 1, j / K | 0), f = i / K - p, g = j / K - q, n = q * (N + 1) + p; return (a[n] * (1 - f) + a[n + 1] * f) * (1 - g) + (a[n + N + 1] * (1 - f) + a[n + N + 2] * f) * g; }
+  const PI0 = Uint8Array.from({ length: Q }, (_, i) => Math.min(N - 1, i / K | 0)), PF0 = Float64Array.from({ length: Q }, (_, i) => i / K - PI0[i]), rowH = new Float64Array(N + 1), rowW = new Float64Array(N + 1);
   function fine(s, paint) {
     const at = pat.geometry.attributes, P = at.position.array, Gr = at.aG.array, S = at.aS.array, Kc = at.color.array, i0 = ci * K, j0 = cj * K, [, Lh, Lw, Lx, Lz] = lin, m2 = 1.5 * K;
-    for (let j = 0, k = 0; j < Q; j++) { const r = (j0 + j & MM) * MD; for (let i = 0; i < Q; i++, k++) { const e = Math.min(1, Math.min(i, j, Q - 1 - i, Q - 1 - j) / m2), n = r + (i0 + i & MM), hh = bi(Lh, i, j), lo = C.clamp(hh * 9, 0.25, 1); Ht[k] = Hc[k] + D[n] * e * lo; S[k * 2] = hh; S[k * 2 + 1] = Math.max(bi(Lw, i, j), DW[n] * e); } }
+    for (let j = 0, k = 0; j < Q; j++) { const r = (j0 + j & MM) * MD, o0 = PI0[j] * (N + 1), o1 = o0 + N + 1, g = PF0[j]; for (let p = 0; p <= N; p++) { rowH[p] = Lh[o0 + p] * (1 - g) + Lh[o1 + p] * g; rowW[p] = Lw[o0 + p] * (1 - g) + Lw[o1 + p] * g; } for (let i = 0; i < Q; i++, k++) { const p = PI0[i], f = PF0[i], e = Math.min(1, Math.min(i, j, Q - 1 - i, Q - 1 - j) / m2), n = r + (i0 + i & MM), hh = rowH[p] * (1 - f) + rowH[p + 1] * f, lo = C.clamp(hh * 9, 0.25, 1); Ht[k] = Hc[k] + D[n] * e * lo; S[k * 2] = hh; S[k * 2 + 1] = Math.max(rowW[p] * (1 - f) + rowW[p + 1] * f, DW[n] * e); } }
     for (let j = 0, k = 0; j < Q; j++) for (let i = 0; i < Q; i++, k++) { const ed = Math.min(i, j, Q - 1 - i, Q - 1 - j); let gx, gz; if (!ed) { gx = bi(Lx, i, j); gz = bi(Lz, i, j); } else { gx = (Ht[k - 1] - Ht[k + 1]) / (2 * F); gz = (Ht[k - Q] - Ht[k + Q]) / (2 * F); if (ed < m2) { const e = ed / m2; gx = bi(Lx, i, j) * (1 - e) + gx * e; gz = bi(Lz, i, j) * (1 - e) + gz * e; } } P[k * 3 + 1] = Ht[k]; Gr[k * 2] = gx; Gr[k * 2 + 1] = gz; if (paint) { const p = i / K | 0, q = j / K | 0, x = P[k * 3] = (ci - GH + p) * CELL + (i - p * K) * F, z = P[k * 3 + 2] = (cj - GH + q) * CELL + (j - q * K) * F; colAt(x, z, Kc, k * 4); } }
     dirty(pat.geometry, "position", "aG", "aS"); if (paint) dirty(pat.geometry, "color");
   }
@@ -338,5 +348,5 @@ const Gfx = (() => {
     if (torch.intensity) { torch.position.copy(cam.position); torch.position.y -= 0.15; cam.getWorldDirection(torch.target.position).multiplyScalar(6).add(cam.position); hand.position.copy(cam.position); hand.position.y += 0.25; }
     R.clear(); R.render(scene, cam); sun2.target.position.copy(cam.position); sun2.position.copy(cam.position).addScaledVector(S, 4); R.shadowMap.needsUpdate = sk % 2 === 0; R.clearDepth(); R.render(fp, cam);
   }
-  return { R, scene, fp, cam, U, light, warm, lamp, torch, gear, under, lanterns, dusk: () => lastOn, relight() { const c = lastClock; lastClock = -9; light(c); }, hide(v) { if (v === hid) return; hid = v; for (const l of lev) for (const q of l.tl) { q.m.layers.set(v ? 1 : 0); } }, build, terrain, mat, puff, particles, size, render, carve, suck, foot, footClear, LOW, SOFT, want, gpu: probe, setWant(v) { try { localStorage.setItem(QK, v); } catch {} }, quality(v) { q = v; size(); }, get q() { return q; }, areaCol, stat: () => ({ chunks: lev.reduce((n, l) => n + l.tl.filter(t => t.m.visible).length, 0), pool: 0 }) };
+  return { R, scene, fp, cam, U, light, warm, prep, lamp, torch, gear, under, lanterns, dusk: () => lastOn, relight() { const c = lastClock; lastClock = -9; light(c); }, hide(v) { if (v === hid) return; hid = v; for (const l of lev) for (const q of l.tl) { q.m.layers.set(v ? 1 : 0); } }, build, terrain, mat, puff, particles, size, render, carve, suck, foot, footClear, LOW, SOFT, want, gpu: probe, setWant(v) { try { localStorage.setItem(QK, v); } catch {} }, quality(v) { q = v; size(); }, get q() { return q; }, areaCol, stat: () => ({ chunks: lev.reduce((n, l) => n + l.tl.filter(t => t.m.visible).length, 0), pool: 0 }) };
 })();

@@ -61,7 +61,7 @@ const UPS = [
   { id: "night", group: "machines", name: "Ночная смена", max: 10, cost: 1200, g: 2.6, d: s => "Машины работают без вас до " + offHours(s) + " ч" },
   { id: "lamps", group: "machines", name: "Фары", max: 8, cost: 6000, g: 2.7, d: s => "Без вас машины работают на " + Math.round(offEff(s) * 100) + "% силы" },
   { id: "torch", group: "light", name: "Налобный фонарь", max: 8, cost: 80, g: 2.3, d: s => s.up.torch ? "Ночью и в подземельях светит на " + (12 + 5 * s.up.torch) + " м" : "Без него ночью и в подземельях темно" },
-  { id: "lantern", group: "light", name: "Переносной фонарь", max: 16, cost: 300, g: 1.45, d: s => s.up.lantern ? "Поставлено " + s.lan.length + " из " + s.up.lantern + ". Поставить или забрать: R" : "Столбик со светом: ставьте где угодно" },
+  { id: "lantern", group: "light", name: "Переносной фонарь", max: 16, cost: 300, g: 1.45, d: s => s.up.lantern ? "Поставлено " + s.lan.length + " из " + s.up.lantern + ". Ставит и забирает клавиша R или кнопка «Фонарь»" : "Столбик со светом: ставьте где угодно" },
   { id: "shine", group: "light", name: "Яркие лампы", max: 6, cost: 900, g: 2.4, d: s => "Фонари и магазин светят ярче на " + s.up.shine * 25 + "%" },
   { id: "garland", group: "light", name: "Свет в магазине", max: 1, cost: 250, g: 1, d: s => s.up.garland ? "Ночью магазин виден издалека" : "Ночью магазин и лестница будут освещены" },
   { id: "price", group: "shop", name: "Сито", max: 70, cost: 40, g: 1.36, d: s => "Чистый песок дороже на " + s.up.price * 5 + "%" },
@@ -71,7 +71,7 @@ const UPS = [
 ];
 /* летающий ранец: секунды тяги, потолок над песком, подъём м/с, во сколько раз быстрее в воздухе */
 const flyFuel = s => s.up.fly ? 2.2 + 0.8 * s.up.fly : 0, flyTop = s => 5 + 3 * s.up.fly, flyUp = s => 3.6 + 0.35 * s.up.fly, flyRun = s => 1.25 + 0.075 * s.up.fly;
-const num1 = v => (Math.round(v * 10) / 10).toString().replace(".", ",");
+const num1 = v => (Math.abs(v) < 1 ? Math.round(v * 100) / 100 : Math.round(v * 10) / 10).toString().replace(".", ",");
 /* Места одной пустыни: границы плавные. v — ценность песка, D — глубина, hard — во сколько раз он слежался: столько же килограммов занимают меньше места, поэтому дальние места копаются дольше. Инструмент в руках чувствует это слабее (корень), иначе песок под ним почти не двигался бы; находки — смещения от центра места */
 const AREAS = [
   { name: "Край пустыни", x: 0, z: 58, v: 0.5, D: 7.7, hard: 1.4, col: [0.80, 0.60, 0.37], kinds: ["coin", "bottle"], finds: [
@@ -134,7 +134,7 @@ RUINS.forEach(f => { f.R = f.r + 45; for (const g of ALL) if (g !== f) f.R = Mat
 
 function fmt(n) {
   const u = [[1e12, " трлн"], [1e9, " млрд"], [1e6, " млн"], [1e4, " тыс"]];
-  for (const [k, t] of u) if (n >= k) { const x = n / (k === 1e4 ? 1e3 : k); return (x >= 100 ? Math.floor(x) : Math.floor(x * 10) / 10).toString().replace(".", ",") + t; }
+  for (const [k, t] of u) if (n >= k) { const x = n / (k === 1e4 ? 1e3 : k); return (x >= 100 ? Math.floor(x) : x >= 10 ? Math.floor(x * 10) / 10 : Math.floor(x * 100 + 1e-6) / 100).toString().replace(".", ",") + t; }
   return Math.floor(n).toString().replace(/\B(?=(\d{3})+$)/g, " ");
 }
 /* ---------- рельеф ---------- */

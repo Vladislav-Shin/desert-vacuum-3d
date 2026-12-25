@@ -81,7 +81,7 @@ function sell() {
   if (dump && dump.t < 1.6) return; if (atHop()) { const kg = S.bag, lt = C.lootN(S), v = C.lootV(S) * C.priceMul(S), m = C.sell(S); dump = { t: 0, kg, m, lt, v, c: sandC(P.x, P.z) }; Snd.scoop(); hud(); return; }   // деньги засчитаны сразу, дальше только показ
   if (near() && !S.up.courier) return tell("Песок принимают в бункер", "Подойдите к вывеске «Приёмка песка»");
   if (!S.up.courier) tell("Песок принимают в магазине", "До него " + Math.round(dShop()) + " м"); else if (S.up.courier && C.wait(S) === 0) { const m = C.sell(S); Snd.sell(); toast(null, "Песок продан", "+" + fmt(m)); hud(); }
-  else if (S.rt.cour > 0) tell("Курьер в пути", "Вернётся через " + Math.ceil(S.rt.cour) + " с"); else { S.rt.cour = C.wait(S); fly = { t: 0, x: P.x - Math.sin(P.yaw) * 2.6, z: P.z - Math.cos(P.yaw) * 2.6 }; }
+  else if (S.rt.cour > 0) tell("Курьер в пути", "Вернётся через " + Math.ceil(S.rt.cour) + " с"); else { S.rt.cour = C.wait(S); fly = { t: 0, x: P.x - Math.sin(P.yaw) * 4.6 + Math.cos(P.yaw) * 1.1, z: P.z - Math.cos(P.yaw) * 4.6 - Math.sin(P.yaw) * 1.1 }; }
 }
 /* курьер прилетает, забирает мешок и улетает к магазину */
 let dump = null, lcdT = "", lcdA = 0, stockK = -1, fly = null, cour = null, store = null;
@@ -102,7 +102,9 @@ function stockUp() { part.stock.position.y = 0.01; const k = Math.min(1, Math.lo
 function courier(dt) {
   if (dump) hopper(dt);
   if (!fly) return; if (!cour) { cour = M.courier(); cour.traverse(o => { if (o.name === "sack") cour.sack = o; }); cour.sp = []; cour.traverse(o => o.name === "spin" && cour.sp.push(o)); X.scene.add(cour); }
-  const t0 = fly.t; fly.t += dt; const t = fly.t, g = C.surf(S, fly.x, fly.z) + 1.15, a = 1 - C.ss(0, 1.8, t), b = C.ss(2.5, 5.5, t), dx = C.SHOP.x - fly.x, dz = C.SHOP.z - fly.z, l = Math.hypot(dx, dz) || 1, q = a * 26 + b * 40; cour.visible = true; cour.position.set(fly.x + dx / l * q, g + a * 9 + b * 14, fly.z + dz / l * q); cour.rotation.set(0, Math.atan2(-dx, -dz), 0); cour.sack.visible = t > 2.1; for (const o of cour.sp) o.rotation.y = tm * 50;
+  const t0 = fly.t; fly.t += dt; const t = fly.t, y0 = C.surf(S, fly.x, fly.z), g = y0 + cour.userData.sack * 1.5, a = 1 - C.ss(0, 1.8, t), b = C.ss(2.5, 5.5, t), dx = C.SHOP.x - fly.x, dz = C.SHOP.z - fly.z, l = Math.hypot(dx, dz) || 1, q = a * 26 + b * 40; cour.visible = true; cour.position.set(fly.x + dx / l * q, g + a * 7 + 3 * C.ss(0, 0.14, a) + 3.5 * C.ss(2.2, 3.5, t) + b * 11, fly.z + dz / l * q); cour.rotation.set(0.3 * (C.ss(0.9, 1.7, t) - C.ss(1.6, 2, t)) - 0.3 * C.ss(2.7, 3.5, t) - 0.12 * a, Math.atan2(-dx, -dz), Math.sin(t * 2.3) * 0.03); M.clasp(cour, C.ss(1.8, 2.1, t));
+  /* мешок стоит на песке, пока его не подхватят */
+  const sk = cour.sack; sk.scale.setScalar(Math.min(1, 0.3 + t * 4)); if (t < 2.1) { cour.updateMatrixWorld(true); cour.worldToLocal(sk.position.set(fly.x, y0, fly.z)); sk.rotation.set(0, 0, 0); } else { sk.position.set(0, -cour.userData.sack, 0); sk.rotation.x = Math.sin(t * 5) * 0.05; } for (const o of cour.sp) o.rotation.y = tm * 50;
   if (t0 < 2.1 && t >= 2.1) { const m = C.sell(S); if (m) { Snd.sell(); toast(null, "Курьер забрал песок", "+" + fmt(m)); hud(); } } if (t > 5.5) { fly = null; cour.visible = false; }
 }
 /* ---------- магазин ---------- */

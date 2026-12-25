@@ -37,9 +37,9 @@ const Gfx = (() => {
   /* фонарик игрока и лампа в магазине: горят, когда темно */
   const torch = new T.SpotLight(0xffe2b8, 0, 34, 0.62, 0.75, 1.1), lamp = new T.PointLight(0xffb566, 0, 17, 1.3), hand = new T.PointLight(0xffd9a8, 0, 3, 1.5); scene.add(torch, torch.target, lamp); fp.add(hand);
   /* что куплено из света, и насколько глубоко игрок под землёй: там солнце не освещает руки */
-  const gear = { torch: 0, shine: 0, garland: 0 }, posts = Array.from({ length: LOW ? 2 : 4 }, () => new T.PointLight(0xffc27a, 0, 17, 1.25)); posts.forEach(l => scene.add(l)); let deep = 0, dark0 = null, dayOn = 0, up0 = 1;
+  const gear = { torch: 0, shine: 0, garland: 0 }; let deep = 0, dark0 = null, dayOn = 0, up0 = 1;
   function under(k) { if (Math.abs(k - deep) < 0.01 && k !== 0 && k !== 1 || k === deep) return; deep = k; sun2.intensity = sunI * (1 - k) + 0.9 * k; sun2.color.copy(U.uSunC.value).lerp(new T.Color(1, 0.62, 0.32), k); if (LOW) hemi2.intensity = hemiI * (1 - 0.85 * k); else { if (!dark0) { const s = new T.Scene(); s.background = new T.Color(0.05, 0.035, 0.025); dark0 = pm.fromScene(s, 0, 0.1, 10).texture; } fp.environment = k > 0.5 ? dark0 : env ? env.texture : null; } }
-  let sunI = 1, hemiI = 1, hid = false; function lanterns(L) { const on = lastOn; for (let i = 0; i < posts.length; i++) { const q = L[i]; posts[i].intensity = q ? 26 * on * (1 + 0.25 * gear.shine) * q.k : 0; if (q) posts[i].position.set(q.x, q.y, q.z); } }
+  let sunI = 1, hemiI = 1, hid = false;
   let lastOn = 0;
   function light(clock) {                        // clock - доля суток: 0.25 - шесть утра, 0.5 - полдень
     const gap = Math.abs(clock - lastClock); if (gap < 0.0006) return; lastClock = clock; const p = C.sunAt(clock), k = C.ss(0.12, 0.6, p.e), night = C.ss(0.02, -0.17, p.e), el = p.day ? p.e : p.m, up = C.ss(0, 0.13, el);
@@ -47,7 +47,7 @@ const Gfx = (() => {
     const mixN = (c, n) => c.lerp(new T.Color(...n), night); U.uTop.value = mixN(col([0.17, 0.25, 0.44], [0.07, 0.2, 0.52], k), [0.014, 0.026, 0.075]); U.uHor.value = mixN(col([0.92, 0.5, 0.3], [0.73, 0.76, 0.76], k), [0.05, 0.075, 0.15]);
     U.uSunC.value = p.day ? col([1, 0.46, 0.18], [1, 0.9, 0.76], k).multiplyScalar(0.25 + 0.75 * up) : new T.Color(0.2, 0.27, 0.42).multiplyScalar(0.25 + 0.75 * up);
     for (const l of [sun, sun2]) { l.color.copy(U.uSunC.value); l.intensity = sunI = (4.65 + 0.75 * k) * up; } scene.fog.color.copy(U.uHor.value); R.toneMappingExposure = 0.8 + 0.45 * night;
-    const on = C.ss(0.1, -0.06, p.e); lastOn = on; torch.intensity = on * (gear.torch ? 12 + 6 * gear.torch : 0); torch.distance = 14 + 6 * gear.torch; lamp.intensity = gear.garland ? 34 * on * (1 + 0.25 * gear.shine) : 0; hand.intensity = on * (gear.torch ? 0.9 : 0.25); torch.visible = lamp.visible = hand.visible = on > 0; for (const l of posts) l.visible = on > 0;
+    const on = C.ss(0.1, -0.06, p.e); lastOn = on; torch.intensity = on * (gear.torch ? 12 + 6 * gear.torch : 0) * (1 + 0.25 * gear.shine); torch.distance = 14 + 6 * gear.torch; lamp.intensity = gear.garland ? 34 * on * (1 + 0.25 * gear.shine) : 0; hand.intensity = on * (gear.torch ? 0.9 : 0.25); torch.visible = lamp.visible = hand.visible = on > 0;
     if (LOW) { for (const l of [hemi, hemi2]) { l.color.copy(U.uTop.value).lerp(U.uHor.value, 0.38); l.groundColor.setRGB(0.60, 0.43, 0.30).multiply(U.uSunC.value); l.intensity = hemiI = 2.05 + 0.6 * night; } if (deep) { const d = deep; deep = -1; under(d); } return; }
     if (Math.abs(clock - lastEnv) < (Math.abs(p.e) < 0.3 ? 0.004 : 0.014)) { if (deep) { const d = deep; deep = -1; under(d); } return; } lastEnv = clock;
     U.uEnv.value = 1; const e = pm.fromScene(skyS, 0, 0.1, 10); U.uEnv.value = 0; if (env) env.dispose(); env = e; scene.environment = fp.environment = e.texture; if (deep) { const d = deep; deep = -1; under(d); }
@@ -55,7 +55,7 @@ const Gfx = (() => {
   /* обе разновидности шейдеров, дневная и ночная, готовятся за заставкой, чтобы закат не дёргал игру */
   function warm(clock) { for (const c of [0, 0.5]) { lastClock = -9; light(c); R.compile(scene, cam); R.compile(fp, cam); } lastClock = lastEnv = -9; light(clock); }
   /* шейдеры предмета готовятся заранее в фоне, для дня и для ночи: без этого первый показ машины или инструмента и каждый закат замораживали игру на 0,2-3 секунды */
-  function prep(o, inHand) { const L = [torch, lamp, hand, ...posts], v = torch.visible; for (const on of [!v, v]) { for (const l of L) l.visible = on; R.compile(o, cam, inHand ? fp : scene); } }
+  function prep(o, inHand) { const L = [torch, lamp, hand], v = torch.visible; for (const on of [!v, v]) { for (const l of L) l.visible = on; R.compile(o, cam, inHand ? fp : scene); } }
   /* ---- песок ---- */
   const Lit = o => LOW ? new T.MeshLambertMaterial(o) : new T.MeshStandardMaterial(Object.assign({ roughness: 0.95, metalness: 0, envMapIntensity: 0.55 }, o));
   U.uDoor = { value: new T.Vector4(0, 0, 0, -1) };      // x, z порога двери, высота земли, полуширина (меньше нуля - закрыта)
@@ -150,9 +150,9 @@ const Gfx = (() => {
   }
   /* высоты узлов i0..i1, j0..j1 (номера с учётом полей по BD) */
   function source(l, i0, i1, j0, j1) {
-    const { st, Y, X, D, gr, rd } = l, B = C.base(), fl = B.floor, h0 = B.h0, lm = B.lim, h = cs.h;
+    const { st, Y, X, D, gr, rd } = l, B = C.base(), fl = B.floor, h0 = B.h0, lm = B.lim, h = cs.h, up = !!cs.rt.up;
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const n = j * W2 + i, I = (l.a + i - BD) * st, J = (l.b + j - BD) * st, x = I * CELL, z = J * CELL;
-      if (x * x + z * z < RD2) { const g = (J + GH) * G + I + GH; Y[n] = fl[g] + h[g]; let s = h[g];
+      if (x * x + z * z < RD2) { const g = (J + GH) * G + I + GH; Y[n] = fl[g] + h[g] + (up ? C.lift(cs, x, z) : 0); let s = h[g];
         if (l.k < 4 && lm[g] !== 0) { const p = Math.abs(fl[g + 1] + h[g + 1] - fl[g - 1] - h[g - 1]), q = Math.abs(fl[g + G] + h[g + G] - fl[g - G] - h[g - G]); if (Math.max(p, q) > 0.8 && (lm[g + 1] === 0 || lm[g - 1] === 0 || lm[g + G] === 0 || lm[g - G] === 0 || lm[g + 2] === 0 || lm[g - 2] === 0 || lm[g + 2 * G] === 0 || lm[g - 2 * G] === 0)) s = -0.5; }   // отвесный бок твёрдого дна под находкой это земля, не песок
         X[n] = s; D[n] = Math.min(1, Math.abs(h0[g] - h[g]) * 5); }
       else { if (gr[n] !== gr[n]) { gr[n] = C.ground(x, z); rd[n] = C.layer(x, z); } const o = C.outS(cs, x, z, rd[n]); Y[n] = gr[n] + o; X[n] = o; D[n] = o < rd[n] - 0.2 ? 1 : 0; } }
@@ -299,7 +299,7 @@ const Gfx = (() => {
     return mats[key] = M;
   }
   /* ---- песчинки ---- */
-  const PN = LOW ? 700 : 1600, pg = new T.BufferGeometry(), pp = new Float32Array(PN * 3), pc = new Float32Array(PN * 4), ps = new Float32Array(PN), P = []; pg.setAttribute("position", new T.BufferAttribute(pp, 3)); pg.setAttribute("aC", new T.BufferAttribute(pc, 4)); pg.setAttribute("aR", new T.BufferAttribute(ps, 1));
+  const PN = LOW ? 1300 : 5000, pg = new T.BufferGeometry(), pp = new Float32Array(PN * 3), pc = new Float32Array(PN * 4), ps = new Float32Array(PN), P = []; pg.setAttribute("position", new T.BufferAttribute(pp, 3)); pg.setAttribute("aC", new T.BufferAttribute(pc, 4)); pg.setAttribute("aR", new T.BufferAttribute(ps, 1));
   const pmat = new T.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uH: { value: 800 } }, vertexShader: "attribute vec4 aC;attribute float aR;varying vec4 vC;uniform float uH;void main(){vC=aC;vec4 p=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*p;gl_PointSize=clamp(aR*uH/max(.1,-p.z),1.," + (LOW ? "120." : "260.") + ");}", fragmentShader: "varying vec4 vC;void main(){float d=length(gl_PointCoord-.5)*2.;gl_FragColor=vec4(vC.rgb,vC.a*smoothstep(1.,vC.a<.3?.0:.6,d));\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}" });
   const pts = new T.Points(pg, pmat); pts.frustumCulled = false; pts.renderOrder = 20; scene.add(pts);
   function puff(o) { if (LOW && o.r > 0.1 && Math.random() < 0.5) return; if (P.length < PN) P.push(Object.assign({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, l: 0.7, r: 0.012, a: 1, g: 7, c: [0.7, 0.5, 0.3] }, o)); }
@@ -348,5 +348,5 @@ const Gfx = (() => {
     if (torch.intensity) { torch.position.copy(cam.position); torch.position.y -= 0.15; cam.getWorldDirection(torch.target.position).multiplyScalar(6).add(cam.position); hand.position.copy(cam.position); hand.position.y += 0.25; }
     R.clear(); R.render(scene, cam); sun2.target.position.copy(cam.position); sun2.position.copy(cam.position).addScaledVector(S, 4); R.shadowMap.needsUpdate = sk % 2 === 0; R.clearDepth(); R.render(fp, cam);
   }
-  return { R, scene, fp, cam, U, light, warm, prep, lamp, torch, gear, under, lanterns, dusk: () => lastOn, relight() { const c = lastClock; lastClock = -9; light(c); }, hide(v) { if (v === hid) return; hid = v; for (const l of lev) for (const q of l.tl) { q.m.layers.set(v ? 1 : 0); } }, build, terrain, mat, puff, particles, size, render, carve, suck, foot, footClear, LOW, SOFT, want, gpu: probe, setWant(v) { try { localStorage.setItem(QK, v); } catch {} }, quality(v) { q = v; size(); }, get q() { return q; }, areaCol, stat: () => ({ chunks: lev.reduce((n, l) => n + l.tl.filter(t => t.m.visible).length, 0), pool: 0 }) };
+  return { R, scene, fp, cam, U, light, warm, prep, lamp, torch, gear, under, dusk: () => lastOn, relight() { const c = lastClock; lastClock = -9; light(c); }, hide(v) { if (v === hid) return; hid = v; for (const l of lev) for (const q of l.tl) { q.m.layers.set(v ? 1 : 0); } }, build, terrain, mat, puff, particles, size, render, carve, suck, foot, footClear, LOW, SOFT, want, gpu: probe, setWant(v) { try { localStorage.setItem(QK, v); } catch {} }, quality(v) { q = v; size(); }, get q() { return q; }, areaCol, stat: () => ({ chunks: lev.reduce((n, l) => n + l.tl.filter(t => t.m.visible).length, 0), pool: 0 }) };
 })();

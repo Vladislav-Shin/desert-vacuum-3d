@@ -61,8 +61,7 @@ const UPS = [
   { id: "night", group: "machines", name: "Ночная смена", max: 10, cost: 1200, g: 2.6, d: s => "Машины работают без вас до " + offHours(s) + " ч" },
   { id: "lamps", group: "machines", name: "Фары", max: 8, cost: 6000, g: 2.7, d: s => "Без вас машины работают на " + Math.round(offEff(s) * 100) + "% силы" },
   { id: "torch", group: "light", name: "Налобный фонарь", max: 8, cost: 80, g: 2.3, d: s => s.up.torch ? "Ночью и в подземельях светит на " + (12 + 5 * s.up.torch) + " м" : "Без него ночью и в подземельях темно" },
-  { id: "lantern", group: "light", name: "Переносной фонарь", max: 16, cost: 300, g: 1.45, d: s => s.up.lantern ? "Поставлено " + s.lan.length + " из " + s.up.lantern + ". Ставит и забирает клавиша R или кнопка «Фонарь»" : "Столбик со светом: ставьте где угодно" },
-  { id: "shine", group: "light", name: "Яркие лампы", max: 6, cost: 900, g: 2.4, d: s => "Фонари и магазин светят ярче на " + s.up.shine * 25 + "%" },
+  { id: "shine", group: "light", name: "Яркие лампы", max: 6, cost: 900, g: 2.4, d: s => "Налобный фонарь и магазин светят ярче на " + s.up.shine * 25 + "%" },
   { id: "garland", group: "light", name: "Свет в магазине", max: 1, cost: 250, g: 1, d: s => s.up.garland ? "Ночью магазин виден издалека" : "Ночью магазин и лестница будут освещены" },
   { id: "price", group: "shop", name: "Сито", max: 70, cost: 40, g: 1.36, d: s => "Чистый песок дороже на " + s.up.price * 5 + "%" },
   { id: "luck", group: "shop", name: "Оценщик", max: 34, cost: 150, g: 1.8, d: s => "Найденные вещи дороже на " + s.up.luck * 25 + "%" },
@@ -229,7 +228,38 @@ function relaxBox(s, A, B0, passes, dug) {
 /* у самой границы часть узлов сетки принадлежит полю, часть - дальним пескам: высота берётся по узлам, как её и рисуют */
 const nodeY = (s, i, j) => { const x = i * CELL, z = j * CELL; if (outside(x, z)) return ground(x, z) + outS(s, x, z); const n = (j + OG) * G + i + OG; return B.floor[n] + s.h[n]; };
 function rimY(s, x, z) { const u = x / CELL, v = z / CELL, i = Math.floor(u), j = Math.floor(v), f = u - i, g = v - j; return (nodeY(s, i, j) * (1 - f) + nodeY(s, i + 1, j) * f) * (1 - g) + (nodeY(s, i, j + 1) * (1 - f) + nodeY(s, i + 1, j + 1) * f) * g; }
-const surf = (s, x, z) => x * x + z * z >= RIM * RIM ? (x * x + z * z < (RAD + 0.5) ** 2 ? rimY(s, x, z) : ground(x, z) + outS(s, x, z)) : at(B.floor, x, z) + at(s.h, x, z);
+/* вспученный песок: крупное тело под землёй приподнимает поверхность над собой. Это добавка к высоте по сетке в 1 м: самого песка от неё не прибавляется, и когда тело ушло, бугор оседает */
+const LG = 370, LO = 185; function lift(s, x, z) {
+  const r = s.rt, U = r.up; if (!U) return 0; const a = Math.floor((x + HALF) / 8), b = Math.floor((z + HALF) / 8); if (a < 0 || b < 0 || a >= NC || b >= NC || !r.ua[b * NC + a]) return 0;
+  const u = x + LO, v = z + LO, i = Math.round(u), j = Math.round(v), f = u - i, g = v - j, x0 = 0.5 * (0.5 - f) * (0.5 - f), x1 = 0.75 - f * f, x2 = 0.5 * (0.5 + f) * (0.5 + f), k = j * LG + i;
+  return (U[k - LG - 1] * x0 + U[k - LG] * x1 + U[k - LG + 1] * x2) * 0.5 * (0.5 - g) * (0.5 - g) + (U[k - 1] * x0 + U[k] * x1 + U[k + 1] * x2) * (0.75 - g * g) + (U[k + LG - 1] * x0 + U[k + LG] * x1 + U[k + LG + 1] * x2) * 0.5 * (0.5 + g) * (0.5 + g);
+}
+/* у магазина, у находок и у края поля песок не вспучивается */
+const calm = (x, z) => { let m = 1 - ss(RAD - 18, RAD - 8, Math.hypot(x, z)); m = Math.min(m, ss(11, 20, Math.hypot(x - SHOP.x, z - SHOP.z))); if (m > 0) for (const f of ALL) { const d = Math.hypot(x - f.x, z - f.z); if (d < f.r + 9) m = Math.min(m, ss(f.r + 2, f.r + 9, d)); } return m; };
+/* body - точки тела от головы к хвосту: x, z, d (глубина оси), R - его радиус */
+function heave(s, body, R, dt) {
+  const r = s.rt; if (!r.up) { if (!body.length) return; r.up = new Float32Array(LG * LG); r.um = new Float32Array(LG * LG).fill(NaN); r.ua = new Uint8Array(NC * NC); } const U = r.up, M = r.um, next = new Uint8Array(NC * NC), up = Math.min(1, dt * 5), dn = Math.min(1, dt * 0.9), W = [];
+  for (let i = 0; i + 1 < body.length; i++) { const p = body[i], q = body[i + 1]; if (Math.min(p.d, q.d) < R + 20 && Math.max(p.d, q.d) > -R) W.push([p.x, p.z, q.x - p.x, q.z - p.z, p.d, q.d - p.d, 1 / ((q.x - p.x) ** 2 + (q.z - p.z) ** 2 + 1e-6)]); }
+  for (let c = 0; c < NC * NC; c++) {
+    const cx = (c % NC + 0.5) * 8 - HALF, cz = ((c / NC | 0) + 0.5) * 8 - HALF, L = []; for (const w of W) { const t = clamp(((cx - w[0]) * w[2] + (cz - w[1]) * w[3]) * w[6], 0, 1), e = cx - w[0] - w[2] * t, f = cz - w[1] - w[3] * t; if (e * e + f * f < 676) L.push(w); } if (!L.length && !r.ua[c]) continue;
+    const i0 = Math.ceil(cx - 4) + LO, j0 = Math.ceil(cz - 4) + LO; let ch = 0;
+    for (let j = j0; j < j0 + 8; j++) for (let i = i0; i < i0 + 8; i++) { if (i < 1 || j < 1 || i > LG - 2 || j > LG - 2) continue; const k = j * LG + i, x = i - LO, z = j - LO; let h = 0;
+      for (const w of L) { const t = clamp(((x - w[0]) * w[2] + (z - w[1]) * w[3]) * w[6], 0, 1), e = x - w[0] - w[2] * t, f = z - w[1] - w[3] * t, o = Math.sqrt(e * e + f * f), d = w[4] + w[5] * t; let y;
+        if (d >= R) { const g = (d - R) / 9, l = o / (6.5 + (d - R) * 0.35); y = 2.6 * Math.exp(-g * g - l * l); } else if (d > -R) { const q = Math.sqrt(R * R - d * d), a = q / R, l = Math.max(0, o - q) / (6.5 - 3 * a); y = (2.6 - 1.5 * a) * (d < 0 ? 1 + d / R : 1) * Math.exp(-l * l); } else y = 0; if (y > h) h = y; }
+      const v = U[k]; if (h > 0.004) { if (M[k] !== M[k]) M[k] = calm(x, z); h *= M[k]; } let n = v + (h - v) * (h > v ? up : dn); if (n < 0.004) n = 0; if (n !== v) { U[k] = n; if (Math.abs(n - v) > 0.0015) ch = 1; }
+      if (n > 0) for (const a of [i - 2, i + 2]) for (const b of [j - 2, j + 2]) { const A = Math.floor((a - LO + HALF) / 8), B2 = Math.floor((b - LO + HALF) / 8); if (A >= 0 && B2 >= 0 && A < NC && B2 < NC) next[B2 * NC + A] = 1; } }
+    if (ch) { const a = c % NC, b = c / NC | 0; for (let q = Math.max(0, b - 1); q <= Math.min(NC - 1, b + 1); q++) for (let p = Math.max(0, a - 1); p <= Math.min(NC - 1, a + 1); p++) { const m = q * NC + p; if (m === c || r.ua[m] || next[m]) r.view[m] = 1; } }
+  }
+  r.ua = next;
+}
+/* тело прошло по поверхности: песок с его пути ложится валами по бокам. Сколько снято, столько и насыпано, в расчищенное не сыплет. ux, uz - ход, ds - пройдено, c - полуширина */
+function plow(s, x, z, ux, uz, ds, c, deep) {
+  const h = s.h, lm = B.lim, H = 4.5, q = c + 9, i0 = Math.max(2, Math.ceil((x - q + HALF) / CELL)), i1 = Math.min(G - 3, Math.floor((x + q + HALF) / CELL)), j0 = Math.max(2, Math.ceil((z - q + HALF) / CELL)), j1 = Math.min(G - 3, Math.floor((z + q + HALF) / CELL)), L = []; let T = 0, W = 0; if (calm(x, z) < 0.99) return 0;
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const X = i * CELL - HALF, Z = j * CELL - HALF, e = X - x, f = Z - z, a = e * ux + f * uz; if (a <= -H || a >= H) continue; const wt = (1 - Math.abs(a) / H) * ds / H, o = Math.abs(e * uz - f * ux), n = j * G + i; if (o >= c + 7 || h[n] <= 1.2 || lm[n] > 0 || B.no[n] || !B.own[n]) continue;
+    if (o < c) { const t = Math.min(h[n] - 1.2, wt * deep * (1 - (o / c) ** 2) * (0.75 + 0.5 * noise(X * 0.5 + 7, Z * 0.5))); T += t; L.push(n, -t); } else { const g = (o - c) / 7, w = wt * g * (1 - g) * (1 - g) * (0.5 + noise(X * 0.45, Z * 0.45 + 31)); W += w; L.push(n, w); } }
+  if (W < 1e-3 * ds || T <= 0) return 0; const k = Math.min(T / W, 14), cut = k * W / T; for (let e = 0; e < L.length; e += 2) { const n = L[e], v = L[e + 1]; h[n] += v < 0 ? v * cut : v * k; touch(s, n % G, n / G | 0); } return T * cut * CELL * CELL;
+}
+const surf = (s, x, z) => x * x + z * z >= RIM * RIM ? (x * x + z * z < (RAD + 0.5) ** 2 ? rimY(s, x, z) : ground(x, z) + outS(s, x, z)) : at(B.floor, x, z) + at(s.h, x, z) + lift(s, x, z);
 /* куски сетки, где что-то менялось: act — осыпается, view — перерисовать, sav — пересохранить */
 function touch(s, i, j) {
   const w = s.rt.wk, m = j * G + i; if (i > 0 && j > 0 && i < G - 1 && j < G - 1) { w[m - 1] = w[m] = w[m + 1] = w[m - G - 1] = w[m - G] = w[m - G + 1] = w[m + G - 1] = w[m + G] = w[m + G + 1] = 1; } mark(s.rt, i, j);
@@ -329,7 +359,7 @@ const sum6 = a => a.reduce((p, v) => p + v, 0), cleanArea = s => s.cleared ? 1 :
 /* ---------- ход игры ---------- */
 function bury() { base(); const out = []; for (let n = 0; n < 400; n++) for (let t = 0; t < 40; t++) { const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * (RAD - 7), x = n < 6 ? START.x + (Math.random() - 0.5) * 16 : Math.cos(a) * r, z = n < 6 ? START.z - 7 + Math.random() * 9 : Math.sin(a) * r; if (ALL.some(f => Math.hypot(f.x - x, f.z - z) < f.r + 0.5)) continue; const k = AREAS[area(x, z)].kinds; out.push({ x, z, d: n < 6 ? at(B.h0, x, z) - 0.3 - 0.8 * Math.random() : at(B.h0, x, z) * (0.05 + 0.85 * Math.random()), k: k[Math.random() < 0.7 ? 0 : 1], got: 0 }); break; } return out; }
 const runtime = () => ({ swing: 9, sell: 0, agents: [], act: new Uint8Array(NC * NC), act2: new Uint8Array(NC * NC), wk: new Uint8Array(G * G), view: new Uint8Array(NC * NC).fill(1), sav: new Uint8Array(NC * NC), cnt: new Uint8Array(NC * NC), ca: new Uint16Array(NC * NC), cz: new Uint16Array(NC * NC * 6), cv: base().cv0.slice(), zv: base().ov.slice(), ce: base().ce0.slice(), ze: base().oz.slice(), thick: new Float32Array(NC * NC), fk: new Uint16Array(NC * NC), zone: [0, 0, 0, 0, 0, 0], kp: [KEEP, KEEP, KEEP, KEEP, KEEP, KEEP], done: 0, far: new Map(), oq: new Map(), skip: new Map(), txt: [], dig: null, mov: new Uint8Array(G * G), fl: [] });
-function fresh() { const b = base(); return { v: 4, deep: 11, seal: {}, chest: {}, door: {}, lan: [], money: 0, bag: 0, bagV: 0, loot: {}, loop: 0, tool: 0, tp: 0, tw: 0, tr: 0, tt: 0, best: 0, help: HELPERS.map(() => 0), mp: HELPERS.map(() => 0), up: Object.fromEntries(UPS.map(u => [u.id, 0])), h: b.h0.slice(), vol: b.vol, buried: bury(), found: {}, trinkets: {}, cleared: false, post: null, kg: 0, earned: 0, time: 0, clock: 1 / 3, day: 1, sound: true, sens: 1, ts: Date.now(), rt: runtime() }; }
+function fresh() { const b = base(); return { v: 4, deep: 11, seal: {}, chest: {}, door: {}, money: 0, bag: 0, bagV: 0, loot: {}, loop: 0, tool: 0, tp: 0, tw: 0, tr: 0, tt: 0, best: 0, help: HELPERS.map(() => 0), mp: HELPERS.map(() => 0), up: Object.fromEntries(UPS.map(u => [u.id, 0])), h: b.h0.slice(), vol: b.vol, buried: bury(), found: {}, trinkets: {}, cleared: false, post: null, kg: 0, earned: 0, time: 0, clock: 1 / 3, day: 1, sound: true, sens: 1, ts: Date.now(), rt: runtime() }; }
 function earn(s, m) { s.money += m; s.earned += m; }
 function sell(s) { if (s.bag <= 0 && !lootN(s)) return 0; const m = (s.bagV * (1 + 0.02 * s.up.whole * clamp(s.bag / cap(s), 0, 1)) + lootV(s)) * priceMul(s); s.bag = s.bagV = 0; s.loot = {}; s.rt.sell = 0; earn(s, m); return m; }
 /* доля раскопанного у руин: 1 — всё, до основания */
@@ -343,7 +373,6 @@ function door(s, f) { if (s.door[f.id]) return "open"; if (sandAt(s, f) > 0.45) 
 /* сундук в глубине: деньги как за w секунд копания лучшим местом и печать. key - id руины, "2" - второй сундук пирамиды */
 function treasure(s, f, key) { if (s.chest[key]) return 0; s.chest[key] = 1; if (key === f.id) s.seal[f.id] = 1; const w = f.seals ? (key === f.id ? 3600 : 1500) : 700, m = w * digRate(s) * at(B.worth, f.x, f.z) * bonus(s, "luck") * (1 + 0.25 * s.up.luck) * priceMul(s) * 0.5; earn(s, m); return m; }
 /* фонарь: забрать, если стоишь рядом, иначе поставить */
-function lantern(s, x, z) { const i = s.lan.findIndex(q => Math.hypot(q[0] - x, q[1] - z) < 2); if (i >= 0) { s.lan.splice(i, 1); return "off"; } if (s.lan.length >= s.up.lantern) return s.up.lantern ? "none" : "buy"; if (shopAt(x, z, 0.5)) return "shop"; s.lan.push([x, z]); return "on"; }
 /* металлоискатель: ближайшая ненайденная вещь */
 function detect(s, me) { if (!s.up.detector) return null; let q = null, d = 6 + 2 * s.up.detector; for (const b of s.buried) if (!b.got) { const l = Math.hypot(b.x - me.x, b.z - me.z); if (l < d) { d = l; q = { x: b.x, z: b.z, d: l, k: b.k }; } } return q; }
 const open = (s, b) => at(s.h, b.x, b.z) <= b.d + 0.02;
@@ -354,7 +383,7 @@ const open = (s, b) => at(s.h, b.x, b.z) <= b.d + 0.02;
 const BULK = [1.5, 1.6, 1.9, 1.6, 1.75, 2.4, 2.2, 20], FEEL = BULK.map(v => Math.min(v, 9)), BODY = [0.4, 0.45, 0.95, 0.7, 1.5, 2.4, 2.3, 0.9].map((v, i) => v * FEEL[i]), LOOK = [2.4, 3, 3.6, 0, 5, 6, 6, 5].map((v, i) => v * FEEL[i] ** 0.7), SPEED = [1.2, 2.6, 1.8, 0, 1.4, 1.6, 1, 2.95], TURN = [2.4, 2.2, 1.7, 0, 1.15, 0.6, 0.7, 1.1], BITE = [0.45, 0.7, 0.9, 1.2, 1.5, 2.2, 2.4, 1.8].map((v, i) => v * FEEL[i] ** 0.7), STEEP = 0.78, WRAP = a => Math.atan2(Math.sin(a), Math.cos(a)), OFF = [0, 0.35, -0.35, 0.7, -0.7, 1.1, -1.1, 1.6, -1.6, 2.2, -2.2, 3.1];
 const PITR = BODY.map(b => b > 6 ? b * 1.5 : 4);      // яма уже самого червя ему не помеха
 const AIR = HELPERS.map(q => q.kind === "air"), STILL = HELPERS.map(q => q.kind === "static"), WORM = HELPERS.findIndex(q => q.id === "worm"), BLIMP = HELPERS.findIndex(q => q.id === "blimp"), BIG = HELPERS.map(q => ({ dozer: 1, blimp: 1, excavator: 2, worm: 3 })[q.id] || 0), CREW = ["siteA", "siteB", "siteC", "siteD"];      // бригады: у каждой свой участок, чтобы крупные машины не толпились
-const LONG = 53;      // половина длины червя: ближе он к магазину и к игроку не подходит
+const LONG = 53;      // половина длины червя: ближе он к магазину не подходит
 /* ближайшая к точке часть червя, который лежит наверху: он длинный, и кругом его не описать */
 const along = (w, x, z, yaw) => { const ux = -Math.sin(yaw), uz = -Math.cos(yaw), k = clamp((x - w.x) * ux + (z - w.z) * uz, 8 - LONG, LONG - 8); return (w.x + ux * k - x) ** 2 + (w.z + uz * k - z) ** 2; };
 const under = a => a.t === WORM && a.dive > 0.5, level = a => a.t === BLIMP ? 2 : AIR[a.t] ? 1 : under(a) ? 3 : 0;      // кто на какой высоте: на разных не сталкиваются
@@ -366,7 +395,7 @@ function inside(s, a, x, z) {
   return d > 0 ? d : 0;
 }
 /* то же про игрока и место, где он копает */
-function close(s, a, x, z, me) { if (!me || AIR[a.t] || under(a)) return 0; const b = a.t === WORM ? LONG : BODY[a.t], g = s.rt.hole; let d = Math.max(0, b + 0.8 - Math.hypot(me.x - x, me.z - z)); if (g && s.time < g.t) d = Math.max(d, g.r + b - Math.hypot(g.x - x, g.z - z)); return d; }
+function close(s, a, x, z, me) { if (!me || AIR[a.t] || under(a)) return 0; const w = a.t === WORM, b = w ? LONG : BODY[a.t], g = s.rt.hole; let d = Math.max(0, w ? BODY[a.t] + (a.dive > 0.5 || a.up ? 13 : 3) - Math.sqrt(along({ x, z }, me.x, me.z, a.yaw)) : b + 0.8 - Math.hypot(me.x - x, me.z - z)); /* у червя расстояние считается до тела, а не до середины: рядом с ним можно стоять и смотреть */ if (g && s.time < g.t) d = Math.max(d, g.r + b - Math.hypot(g.x - x, g.z - z)); return d; }
 /* уклон под машиной по ходу и поперёк */
 function tilt(s, t, x, z, ux, uz) { const e = Math.max(0.4, BODY[t] * 0.8); return Math.max(Math.abs(surf(s, x + ux * e, z + uz * e) - surf(s, x - ux * e, z - uz * e)), Math.abs(surf(s, x - uz * e, z + ux * e) - surf(s, x + uz * e, z - ux * e))) / 2 / e; }
 /* яма: высота, на которую надо подняться, чтобы уехать самым лёгким путём. Если хотя бы три стороны из восьми открыты (подножие склона, карьер), это не яма */
@@ -447,7 +476,7 @@ function drive(s, a, dt, me, vs) {
 /* червь: ныряет там, где песка хватает, и время от времени показывается. dive: 0 - весь наверху, 1 - под песком */
 function burrow(s, a, dt, me) {
   const deep = at(s.h, a.x, a.z) > 2.6; if ((a.turnover -= dt) <= 0) { a.down = !a.down; a.turnover = a.down ? 18 + Math.random() * 8 : 24 + Math.random() * 8; } if (deep && !a.down && a.dive < 0.5 && close(s, a, a.x, a.z, me) > 0) { a.down = true; a.turnover = 8; } if (!deep) a.down = false;
-  let hold = false; if (!a.down && a.dive > 0.5) { const d = a.dive; a.dive = 0; const busy = inside(s, a, a.x, a.z) > 0 || close(s, a, a.x, a.z, me) > 0 || tilt(s, a.t, a.x, a.z, -Math.sin(a.yaw), -Math.cos(a.yaw)) > STEEP || ALL.some(f => along(a, f.x, f.z, a.yaw) < (f.r + BODY[WORM]) ** 2); a.dive = d; if (busy) { if (deep) { a.down = true; a.turnover = 2; } else hold = true; } }      // под машиной и на стене не всплывает
+  let hold = false; if (!a.down && a.dive > 0.5) { const d = a.dive; a.dive = 0; a.up = 1; const busy = inside(s, a, a.x, a.z) > 0 || close(s, a, a.x, a.z, me) > 0 || tilt(s, a.t, a.x, a.z, -Math.sin(a.yaw), -Math.cos(a.yaw)) > STEEP || ALL.some(f => along(a, f.x, f.z, a.yaw) < (f.r + BODY[WORM]) ** 2); a.dive = d; a.up = 0; if (busy) { if (deep) { a.down = true; a.turnover = 2; } else hold = true; } }      // под машиной и на стене не всплывает
   if (hold) a.dive = Math.max(0.51, a.dive - dt / 7); else a.dive = clamp(a.dive + (a.down ? dt : -dt) / 7, 0, 1);
 }
 function work(s, dt, me) {
@@ -521,12 +550,14 @@ function resite(s) {
   const PH = wild(SHOP8.x, SHOP8.z, SHOP8, 0), old = (x, z) => { const a = Math.max(0, Math.abs(x - SHOP8.x) - 9.5), b = Math.max(0, Math.abs(z - SHOP8.z) - 4.2); return Math.max(wild(x, z, SHOP8, 0), PH - Math.max(0, Math.hypot(a, b) - 0.6)); };
   for (let c = 0; c < NC * NC; c++) if (s.rt.sav[c]) for (let j = 0; j < CH; j++) for (let i = 0; i < CH; i++) { const I = (c % NC) * CH + i, J = (c / NC | 0) * CH + j, n = J * G + I, x = I * CELL - HALF, z = J * CELL - HALF; if (B.lim[n] > 1e5 || s.h[n] <= BED || Math.min(Math.hypot(x - SHOP.x, z - SHOP.z), Math.hypot(x - SHOP8.x, z - SHOP8.z)) > 49) continue; let k = 1; for (const f of RUINS10) k *= ss(f[2] + 1, f[2] + 20, Math.hypot(x - f[0], z - f[1])); s.h[n] = clamp(s.h[n] + (layer(x, z) - deeper(x, z) - old(x, z)) * k, 0.06, 30); }
 }
+/* переносных фонарей больше нет: кто их покупал, получает деньги назад */
+const refund = o => { const n = o.up && o.up.lantern; return typeof n === "number" && n > 0 ? Math.ceil(300 * (Math.pow(1.45, Math.min(16, Math.floor(n))) - 1) / 0.45) : 0; };
 function unpack(text) {
   const o = JSON.parse(text); if (!o || o.v !== 4 || !o.h || typeof o.h !== "object") throw new Error("не сохранение"); const s = fresh();
   const num = (v, a, b, d) => typeof v === "number" && isFinite(v) ? clamp(v, a, b) : d, int = (v, a, b) => Math.floor(num(v, a, b, a));
   for (const k of ["money", "bag", "bagV", "kg", "earned", "time"]) s[k] = num(o[k], 0, 1e300, 0);
   s.loop = int(o.loop, 0, 50); const old = o.eco !== 2, U = levels(o.up || {}, old), id = old ? OLD_TOOLS[int(o.tool, 0, 7)] : o.tool; s.tool = Math.max(0, TOOLS.findIndex(q => q.id === id)); s.tp = int(old ? Math.ceil(num(o.tp, 0, 10, 0) * 10 / 3) : o.tp, 0, Math.round(TUNE.tp.per * TOOLS.length)); s.tw = int(old ? num(o.tw, 0, 5, 0) * 3 : o.tw, 0, Math.round(TUNE.tw.per * TOOLS.length)); s.tr = int(o.tr, 0, Math.round(TUNE.tr.per * TOOLS.length)); s.tt = int(o.tt, 0, Math.round(TUNE.tt.per * TOOLS.length)); s.clock = o.day === undefined ? 0.3 + 0.4 * num(o.clock, 0, 1, 0.1) : num(o.clock, 0, 1, 1 / 3) % 1; s.day = int(o.day, 1, 1e6, 1);
-  const oh = o.help || {}, om = o.mp || {}; s.help = HELPERS.map(q => int(old ? oh[OLD_HELP.indexOf(q.id)] : oh[q.id], 0, q.max)); s.mp = HELPERS.map(q => int(om[q.id], 0, MPMAX)); for (const u of UPS) s.up[u.id] = int(U[u.id], 0, u.max); for (const k of ["seal", "chest", "door"]) for (const f of RUINS) for (const e of ["", "2"]) if (o[k] && o[k][f.id + e]) s[k][f.id + e] = 1; s.lan = (Array.isArray(o.lan) ? o.lan : []).slice(0, s.up.lantern).filter(Array.isArray).map(q => [num(q[0], -900, 900, 0), num(q[1], -900, 900, 0)]);
+  const oh = o.help || {}, om = o.mp || {}; s.help = HELPERS.map(q => int(old ? oh[OLD_HELP.indexOf(q.id)] : oh[q.id], 0, q.max)); s.mp = HELPERS.map(q => int(om[q.id], 0, MPMAX)); for (const u of UPS) s.up[u.id] = int(U[u.id], 0, u.max); for (const k of ["seal", "chest", "door"]) for (const f of RUINS) for (const e of ["", "2"]) if (o[k] && o[k][f.id + e]) s[k][f.id + e] = 1; s.money += refund(o);
   const now = o.deep >= 8 && o.deep <= 11, dec = o.deep >= 10 ? dec10 : v => (v -= 256) >= 2500 ? (v - 2500) / 1700 - 5 : v / 50 - 55; if (now) for (const key in o.h) { const c = +key, t = o.h[key], zero = t === "0"; if (!(c >= 0 && c < NC * NC) || typeof t !== "string" || (!zero && t.length !== CH * CH)) throw new Error("битый песок"); const a = (c % NC) * CH, b = (c / NC | 0) * CH; let k = 0; for (let j = 0; j < CH; j++) for (let i = 0; i < CH; i++) s.h[(b + j) * G + a + i] = zero ? 0 : dec(t.charCodeAt(k++)); s.rt.sav[c] = 1; }
   if (o.deep === 8 && !o.cleared) resite(s);
   /* земля ушла вниз, а поверхность и ямы остались где были. Под новыми большими руинами песок лежит заново */
@@ -539,6 +570,6 @@ function unpack(text) {
   s.cleared = o.deep >= 10 && !!o.cleared; if (o.post && Number.isFinite(o.post.x) && Number.isFinite(o.post.z)) post(s, o.post); tally(s); s.best = Math.max(s.rt.done, o.deep >= 10 ? int(o.best, 0, B.on) : 0); s.sound = o.sound !== false; s.sens = num(o.sens, 0.2, 3, 1); s.ts = num(o.ts, 0, 1e15, Date.now()); s.bag = Math.min(s.bag, cap(s)); s.moved = !now; s.pos = now && Array.isArray(o.pos) && [0, 1, 2, 3].every(i => typeof o.pos[i] === "number" && isFinite(o.pos[i])) ? o.pos.slice(0, 4) : null;
   return s;
 }
-const api = { stoneTop, HW, HL, HH, ND, DW, seals, door, sandAt, treasure, lantern, deeper10, G, CH, NC, CELL, SIZE, HALF, RAD, KGM, DONE, TOOLS, HELPERS, UPS, AREAS, KINDS, ALL, RUINS, dug, fmt, noise, fbm, hash, ss, clamp, mix, area, worth, ground, base, at, surf, pit, tilt, seen, inside, BODY, BULK, PITR, LONG, cleanArea, sandGone, sandLeft, KEEP, keepAt, flyFuel, flyTop, flyUp, flyRun, agents, post, shave, outside, prepack, dayTick, hhmm, sunAt, layer, deeper, outH, outS, outInfo, shopAt, shopY, STAND, AWAY, take, relax, shake, LOOT, dropLoot, lootN, lootV, bonus, cap, digRate, radius, helperRate, teamRate, priceMul, progress, areaProgress, tally, count, detect, offer, buy, TUNE, TUNED, reach, per, walk, museum, offEff, MPMAX, HMAX, BED, OWN, START, pads,  fresh, sell, shown, open, step, finish, flip, offline, wait, SHOP, pack, unpack, autoEvery };
+const api = { lift, heave, plow, calm, stoneTop, HW, HL, HH, ND, DW, seals, door, sandAt, treasure, deeper10, G, CH, NC, CELL, SIZE, HALF, RAD, KGM, DONE, TOOLS, HELPERS, UPS, AREAS, KINDS, ALL, RUINS, dug, fmt, noise, fbm, hash, ss, clamp, mix, area, worth, ground, base, at, surf, pit, tilt, seen, inside, BODY, BULK, PITR, LONG, cleanArea, sandGone, sandLeft, KEEP, keepAt, flyFuel, flyTop, flyUp, flyRun, agents, post, shave, outside, prepack, dayTick, hhmm, sunAt, layer, deeper, outH, outS, outInfo, shopAt, shopY, STAND, AWAY, take, relax, shake, LOOT, dropLoot, lootN, lootV, bonus, cap, digRate, radius, helperRate, teamRate, priceMul, progress, areaProgress, tally, count, detect, offer, buy, TUNE, TUNED, reach, per, walk, museum, offEff, MPMAX, HMAX, BED, OWN, START, pads,  fresh, sell, shown, open, step, finish, flip, offline, wait, SHOP, pack, unpack, autoEvery };
 if (typeof module !== "undefined" && module.exports) module.exports = api; else root.Core = api;
 })(typeof window !== "undefined" ? window : globalThis);
